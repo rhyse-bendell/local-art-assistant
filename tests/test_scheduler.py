@@ -2,6 +2,7 @@ import socket
 import threading
 import time
 
+import numpy as np
 import pytest
 from conftest import CAT, COFFEE, make_photos
 from PIL import Image
@@ -89,7 +90,7 @@ def test_a13_export_copies_without_overwriting(project, scheduler, tmp_path):
     with Image.open(out / f"{base}.png") as png:
         assert png.info["dpi"][0] == pytest.approx(png.width / 3, abs=0.1)   # prints 3 inches wide
     with Image.open(out / f"{base}_transparent.png") as png:
-        assert png.mode == "RGBA" and set(png.getchannel("A").getdata()) == {0, 255}
+        assert png.mode == "RGBA" and set(np.unique(png.getchannel("A"))) == {0, 255}
     assert sha256_file(project.source_path(image_id)) == source
 
 

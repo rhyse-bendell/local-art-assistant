@@ -1,0 +1,59 @@
+# Setup
+
+## What you need
+
+| | Classical styles | AI styles (optional) |
+|---|---|---|
+| Computer | 64-bit Windows 11 | The same |
+| Graphics | Anything | NVIDIA. 12 GB of memory is comfortable, 8 GB may work at 768 px |
+| Free disk space | 2 GB, plus your projects | About 20 GB |
+| Downloads | About 200 MB | About 9 GB |
+| Internet | During setup only | During setup only |
+
+## Install
+
+Double-click `scripts\Start_Art_Lab.bat` and answer **Y**, or double-click `scripts\Setup_Art_Lab.bat`. Setup is safe to run again: use it to repair the app or to add the AI styles later.
+
+Setup will:
+
+1. Check Windows, disk space and your graphics card.
+2. Find Python 3.12. If it's missing, it offers to install it with winget, or shows the official address.
+3. Create `.venv` in this folder and install the packages listed in `requirements-lock.txt`. Each one is checked against a known hash.
+4. Ask about the AI styles.
+5. Test both classical styles on sample photos and save the result in `runtime\health.json`.
+
+To choose where projects are saved, use the app's Settings, or run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -ProjectsRoot "D:\Art"
+```
+
+## The AI styles
+
+If you answer **Y** to "Install local AI engine?", setup shows the size, address, destination and license of each download, and asks before starting it.
+
+| Download | Size | From | License |
+|---|---|---|---|
+| ComfyUI 0.49.0 portable | 2.0 GB | github.com/Comfy-Org/ComfyUI | GPL-3.0 |
+| `sd_xl_base_1.0.safetensors` | 6.94 GB | huggingface.co/stabilityai | [CreativeML Open RAIL++-M](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md) |
+
+- Interrupted downloads continue where they stopped. Files are only used if their checksum matches.
+- Cards older than the GTX 16 series get ComfyUI's CUDA 12.6 build automatically.
+- Unpacking needs 7-Zip. Setup offers to install it with winget.
+- Setup never changes your NVIDIA driver. If the engine won't start, update the driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx).
+- Setup finishes by making two real test pictures. If they succeed, the AI styles work on your PC.
+
+Already have ComfyUI? Point to it in **Settings > AI Backend**, or run setup with `-ComfyDir "C:\path\to\ComfyUI_windows_portable"`.
+
+## Check an installation
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Validate_Install.ps1        # quick
+powershell -ExecutionPolicy Bypass -File scripts\Validate_Install.ps1 -AI    # also makes two AI pictures
+```
+
+Exit codes: 0 all good, 1 a required part failed, 2 only the AI part failed.
+
+## Remove it
+
+Delete this folder. Your projects are stored separately, in `Documents\FaerieArtLab\Projects` unless you changed that.

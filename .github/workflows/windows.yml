@@ -1,0 +1,50 @@
+name: Windows check
+
+# Runs the real setup, tests and launcher on a clean Windows machine. No GPU, no AI, no photos.
+on:
+  push:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -SkipAI
+          exit $LASTEXITCODE
+      - name: Run setup a second time
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -SkipAI
+          exit $LASTEXITCODE
+      - name: Automated tests
+        shell: cmd
+        run: scripts\Run_Tests.bat -v
+      - name: Validate
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Validate_Install.ps1
+          exit $LASTEXITCODE
+      - name: Start the app with the launcher
+        shell: powershell
+        run: |
+          cmd /c scripts\Start_Art_Lab.bat
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Start-Sleep -Seconds 12
+          $app = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }
+          if (-not $app) { Get-Content runtime\logs\*.log; Write-Host 'No app window'; exit 1 }
+          Write-Host "Window: $($app.MainWindowTitle)"
+          $app.CloseMainWindow() | Out-Null
+          if (-not $app.WaitForExit(20000)) { Write-Host 'The app did not close'; exit 1 }
+          Get-Content runtime\logs\*.log

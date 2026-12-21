@@ -97,7 +97,7 @@ class ComfyRuntime:
         return (self.process is not None and self.process.poll() is None) or self._adopted_pid is not None
 
     def command(self, install: Installation) -> list[str]:
-        args = [str(install.python), "-s", str(install.main),
+        args = [str(install.python), "-s", "-X", "utf8", str(install.main),
                 "--listen", "127.0.0.1", "--port", str(self.settings.comfy_port),
                 "--disable-auto-launch", "--offline", "--disable-all-custom-nodes", "--disable-metadata",
                 "--input-directory", str(self.io_dir / "input"),
@@ -194,7 +194,7 @@ class ComfyRuntime:
                 command = self.command(install)
                 env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
                 env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
-                           DO_NOT_TRACK="1", PYTHONUTF8="1")
+                           DO_NOT_TRACK="1")
                 log_path = paths.logs_dir() / "comfyui.log"
                 with open(log_path, "w", encoding="utf-8") as handle:
                     handle.write(subprocess.list2cmdline(command) + "\n\n")
