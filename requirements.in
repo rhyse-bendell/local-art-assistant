@@ -1,0 +1,9 @@
+# Runtime. Only one OpenCV wheel: opencv-contrib-python (it provides cv2.xphoto).
+PySide6-Essentials
+opencv-contrib-python
+numpy
+pillow
+httpx
+# Tests
+pytest
+pytest-qt

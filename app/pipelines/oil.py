@@ -1,0 +1,62 @@
+"""Oil-paint effect: a deterministic OpenCV filter, not a generative painting. CPU only."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+WORKING_SIDE = 1600
+BRUSH = {"small": 4, "medium": 7, "large": 11}  # neighbourhood radius at the working size
+
+
+@dataclass
+class OilParams:
+    brush: str = "medium"
+    vibrance: int = 25          # -100..100
+    contrast: int = 10          # -100..100
+    technique: str = "oil"      # "oil" or "soft" (cv2.stylization)
+
+    def __post_init__(self):
+        if self.brush not in BRUSH:
+            raise ValueError(f"Unknown brush scale: {self.brush}")
+        if self.technique not in ("oil", "soft"):
+            raise ValueError(f"Unknown technique: {self.technique}")
+
+
+def process(rgb: np.ndarray, params: OilParams, checkpoint: Callable[[], None] = lambda: None):
+    """Return (painted RGB, intermediates). Same input and settings always give the same pixels."""
+    if not hasattr(cv2, "xphoto"):
+        raise RuntimeError("cv2.xphoto is missing: remove other OpenCV packages and reinstall "
+                           "opencv-contrib-python (run Setup_Art_Lab.ps1 again).")
+    scale = max(rgb.shape[:2]) / WORKING_SIDE
+    radius = max(2, round(BRUSH[params.brush] * scale))
+    bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+    base = cv2.bilateralFilter(bgr, 9, 40, 7)
+    checkpoint()
+    if params.technique == "oil":
+        painted = cv2.xphoto.oilPainting(base, radius, 1)
+        checkpoint()
+        # Join the filter's speckle into strokes, then light them like raised paint.
+        painted = cv2.medianBlur(painted, max(3, radius | 1) if radius < 128 else 127)
+        painted = _relief(painted, scale)
+    else:
+        painted = cv2.stylization(base, sigma_s=12 * radius, sigma_r=0.45)
+    checkpoint()
+    out = _grade(painted, params)
+    return cv2.cvtColor(out, cv2.COLOR_BGR2RGB), {"smoothed": cv2.cvtColor(base, cv2.COLOR_BGR2RGB)}
+
+
+def _relief(bgr: np.ndarray, scale: float) -> np.ndarray:
+    height = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    height = cv2.GaussianBlur(height, (0, 0), max(0.6, scale))
+    light = cv2.Sobel(height, cv2.CV_32F, 1, 0, scale=0.125) + cv2.Sobel(height, cv2.CV_32F, 0, 1, scale=0.125)
+    return np.clip(bgr + np.clip(light * 1.2, -18, 18)[..., None], 0, 255).astype(np.uint8)
+
+
+def _grade(bgr: np.ndarray, params: OilParams) -> np.ndarray:
+    lab = cv2.cvtColor(bgr.astype(np.float32) / 255, cv2.COLOR_BGR2LAB)
+    lab[..., 0] = np.clip(50 + (lab[..., 0] - 50) * (1 + params.contrast / 100), 0, 100)
+    lab[..., 1:] *= 1 + params.vibrance / 100
+    out = cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+    return np.round(np.clip(out, 0, 1) * 255).astype(np.uint8)
