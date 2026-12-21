@@ -1,0 +1,160 @@
+import json
+import os
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
+from urllib.parse import parse_qs, urlparse
+
+import numpy as np
+import pytest
+from PIL import Image
+
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from app import paths  # noqa: E402
+from app.core.projects import Project  # noqa: E402
+from app.core.settings import Settings  # noqa: E402
+
+CAT = paths.FIXTURES_DIR / "cat.png"
+COFFEE = paths.FIXTURES_DIR / "coffee.png"
+
+
+@pytest.fixture(autouse=True)
+def isolated_runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAERIE_ART_LAB_RUNTIME", str(tmp_path / "runtime"))
+
+
+@pytest.fixture
+def settings(tmp_path):
+    s = Settings.load()
+    s.projects_root = str(tmp_path / "projects")
+    s.comfy_port = 1  # nothing listens here
+    return s
+
+
+@pytest.fixture
+def project(tmp_path):
+    return Project.create("Test project", tmp_path / "projects")
+
+
+def make_photos(folder, count, size=(60, 40)):
+    """Distinct small images in all three supported formats."""
+    folder.mkdir(parents=True, exist_ok=True)
+    rng = np.random.default_rng(7)
+    files = []
+    for n in range(count):
+        path = folder / f"photo {n:03}{('.jpg', '.png', '.webp')[n % 3]}"
+        Image.fromarray(rng.integers(0, 255, (size[1], size[0], 3), np.uint8)).save(path)
+        files.append(path)
+    return files
+
+
+class FakeComfy:
+    """A stand-in for ComfyUI's HTTP API. It tests this app's client, NOT real AI generation."""
+
+    checkpoints = ["sd_xl_base_1.0.safetensors"]
+
+    def __init__(self):
+        self.prompts, self.uploads, self.forgotten = {}, {}, []
+        self.delay, self.error, self.reject = 0.0, None, None
+        self.interrupted = set()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def reply(self, value, code=200, kind="application/json"):
+                body = value if isinstance(value, bytes) else json.dumps(value).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                url = urlparse(self.path)
+                if url.path == "/system_stats":
+                    self.reply({"system": {"comfyui_version": "fake", "argv": []},
+                                "devices": [{"name": "fake gpu", "type": "cuda", "vram_total": 12 * 2**30}]})
+                elif url.path == "/models/checkpoints":
+                    self.reply(fake.checkpoints)
+                elif url.path.startswith("/object_info/"):
+                    self.reply({url.path.rsplit("/", 1)[1]: {}})
+                elif url.path == "/queue":
+                    self.reply({"queue_running": [[0, p] for p in fake.prompts if not fake.finished(p)],
+                                "queue_pending": []})
+                elif url.path.startswith("/history/"):
+                    self.reply(fake.history(url.path.rsplit("/", 1)[1]))
+                elif url.path == "/view":
+                    name = parse_qs(url.query)["filename"][0]
+                    self.reply(fake.picture(name), kind="image/png")
+                else:
+                    self.reply({}, 404)
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                if self.path == "/upload/image":
+                    name = re.search(rb'filename="([^"]+)"', body).group(1).decode()
+                    start = body.index(b"\x89PNG")
+                    fake.uploads[name] = body[start:body.index(b"IEND", start) + 8]
+                    return self.reply({"name": name, "subfolder": "faerie_art_lab", "type": "input"})
+                data = json.loads(body)
+                if self.path == "/prompt":
+                    if fake.reject:
+                        return self.reply(fake.reject, 400)
+                    prompt_id = f"job-{len(fake.prompts)}"
+                    fake.prompts[prompt_id] = (time.monotonic(), data["prompt"])
+                    return self.reply({"prompt_id": prompt_id})
+                if self.path == "/interrupt":
+                    fake.interrupted.add(data["prompt_id"])
+                if self.path == "/history":
+                    fake.forgotten += data["delete"]
+                self.reply({})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def finished(self, prompt_id):
+        return prompt_id in self.interrupted or time.monotonic() - self.prompts[prompt_id][0] >= self.delay
+
+    def history(self, prompt_id):
+        if prompt_id not in self.prompts or not self.finished(prompt_id):
+            return {}
+        if prompt_id in self.interrupted:
+            messages, status = [["execution_interrupted", {}]], "error"
+        elif self.error:
+            messages, status = [["execution_error", self.error]], "error"
+        else:
+            messages, status = [], "success"
+        outputs = {} if messages else {"8": {"images": [
+            {"filename": f"{prompt_id}.png", "subfolder": "faerie_art_lab", "type": "output"}]}}
+        return {prompt_id: {"outputs": outputs, "status": {"status_str": status, "messages": messages}}}
+
+    def picture(self, name):
+        """The uploaded picture with its colours inverted, plus embedded text like ComfyUI adds."""
+        from PIL.PngImagePlugin import PngInfo
+        workflow = self.prompts[name.removesuffix(".png")][1]
+        source = Image.open(BytesIO(self.uploads[workflow["2"]["inputs"]["image"].split("/")[1]])).convert("RGB")
+        info = PngInfo()
+        info.add_text("prompt", "secret prompt text")
+        out = BytesIO()
+        Image.fromarray(255 - np.asarray(source)).save(out, "PNG", pnginfo=info)
+        return out.getvalue()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def fake_comfy(settings):
+    fake = FakeComfy()
+    settings.comfy_port = fake.port
+    yield fake
+    fake.close()

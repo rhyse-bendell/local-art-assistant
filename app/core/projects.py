@@ -256,7 +256,8 @@ class Project:
                  completed_only: bool = False) -> list[Run]:
         """Newest first."""
         with self._lock:
-            found = [r for r in self.runs.values() if r.data["source_image_id"] == image_id
+            # Reversed, because sorting keeps the order of runs created in the same second.
+            found = [r for r in reversed(self.runs.values()) if r.data["source_image_id"] == image_id
                      and (style is None or r.data["style"] == style)
                      and (method is None or r.data["method"] == method)
                      and (not completed_only or r.status == COMPLETED)]

@@ -77,10 +77,10 @@ def rasterize(text: str, mask_shape: tuple[int, int]) -> np.ndarray:
     return out
 
 
-def bounds_mm(shapes, mask_shape, width_mm: float) -> tuple[float, float] | None:
+def bounds_mm(shapes, mask_shape, width_mm: float) -> list[float] | None:
     """Width and height of the artwork itself, which is what Design Space reports."""
     if not shapes:
         return None
     points = np.concatenate([s[0] for s in shapes]) * (width_mm / mask_shape[1])
     size = points.max(axis=0) - points.min(axis=0)
-    return round(float(size[0]), 2), round(float(size[1]), 2)
+    return [round(float(size[0]), 2), round(float(size[1]), 2)]

@@ -157,8 +157,8 @@ class ComfyRuntime:
         match = next((c for c in status.checkpoints if c == wanted), None) or next(
             (c for c in status.checkpoints if c.replace("\\", "/").rsplit("/", 1)[-1] == wanted), None)
         if not match:
-            status.message = (f"The AI model {wanted} isn't installed. Run scripts\\Download_Model.ps1, "
-                              "or choose another model in Settings.")
+            status.message = (f"The AI model {wanted} isn't installed. Close the app and double-click "
+                              "scripts\\Setup_Art_Lab.bat to get it, or choose another model in Settings.")
             return status
         status.checkpoint = match
         if wanted != DEFAULT_CHECKPOINT:

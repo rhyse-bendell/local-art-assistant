@@ -46,7 +46,7 @@ def _spin(low: float, high: float, step: float, value: float, decimals: int = 2,
     return spin
 
 
-class ControlsPanel(QScrollArea):
+class ControlsPanel(QWidget):
     process_requested = Signal()
     cancel_requested = Signal()
     configure_ai = Signal()
@@ -54,15 +54,16 @@ class ControlsPanel(QScrollArea):
 
     def __init__(self, units: str = "in"):
         super().__init__()
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._ai_by_style = {s: dataclasses.asdict(AIParams(denoise=p["denoise"]))
                              for s, p in styles.AI_PRESETS.items()}
         self._style = styles.STENCIL
         self._ai_ready = False
         body = QWidget()
-        self.setWidget(body)
         layout = QVBoxLayout(body)
+        scroll = QScrollArea(widgetResizable=True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(body)
 
         self.style_buttons = self._radio_group(layout, "Style", styles.STYLE_LABELS)
         self.method_buttons = self._radio_group(
@@ -96,13 +97,16 @@ class ControlsPanel(QScrollArea):
         self.process_button.clicked.connect(self.process_requested)
         self.cancel_button = QPushButton("Cancel", enabled=False)
         self.cancel_button.clicked.connect(self.cancel_requested)
-        layout.addWidget(self.process_button)
-        layout.addWidget(self.cancel_button)
         layout.addStretch(1)
+        outer = QVBoxLayout(self)   # the action buttons stay visible below the scrolling settings
+        outer.addWidget(scroll, 1)
+        outer.addWidget(self.process_button)
+        outer.addWidget(self.cancel_button)
 
         self.style_buttons.idToggled.connect(self._style_toggled)
         self.method_buttons.idToggled.connect(lambda _id, on: on and self._refresh())
         self.set_ai_status(False, "Checking the AI engine…")
+        self.restore({})
 
     # ---- construction --------------------------------------------------------------
 

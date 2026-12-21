@@ -28,7 +28,7 @@ def process(rgb: np.ndarray, params: OilParams, checkpoint: Callable[[], None] =
     """Return (painted RGB, intermediates). Same input and settings always give the same pixels."""
     if not hasattr(cv2, "xphoto"):
         raise RuntimeError("cv2.xphoto is missing: remove other OpenCV packages and reinstall "
-                           "opencv-contrib-python (run Setup_Art_Lab.ps1 again).")
+                           "opencv-contrib-python (run Setup_Art_Lab.bat again).")
     scale = max(rgb.shape[:2]) / WORKING_SIDE
     radius = max(2, round(BRUSH[params.brush] * scale))
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
