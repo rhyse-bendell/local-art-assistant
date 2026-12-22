@@ -40,3 +40,11 @@ def parse(line: str) -> tuple[str, str] | None:
         return data["event"], data["value"]
     except (ValueError, KeyError, TypeError):
         return None
+
+
+def let_hub_take_focus() -> None:
+    """Windows only lets another program come to the front if the one in use agrees."""
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # any process

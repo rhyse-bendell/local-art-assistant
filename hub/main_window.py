@@ -18,15 +18,13 @@ from app.widgets.dialogs import NewProjectDialog, OpenProjectDialog, show_in_fil
 from .dialogs import HelpDialog, HubSettingsDialog, ManageDialog
 from .project_registry import COPY, MOVED, Entry, NeedsDecision, Registry
 from .project_summary import OK, HubError, Summary, summarize
-from .workspace_launcher import Result, WorkspaceLauncher
+from .workspace_launcher import ART, LIBRARY, Result, Workspace, WorkspaceLauncher
 
 log = logging.getLogger(__name__)
 RECENT = 6
 PLANNED = (
     ("Training Studio", "Sort and tag photos, prepare datasets and train LoRAs.", "Coming later",
      "Not built yet. Training will need an NVIDIA graphics card; sorting and tagging won't."),
-    ("Project Library", "Browse photos, results, prompts and models in one place.", "Coming next",
-     "Not built yet. Until then, Art Studio shows each project's photos and results."),
     ("Dreamscape Studio", "A creative world built from your art.", "Planned", "An idea for the future. Nothing to open yet."),
 )
 
@@ -165,14 +163,19 @@ class HubWindow(QMainWindow):
         layout.addWidget(_heading("What would you like to do?", 1.25))
         grid = QGridLayout()
         grid.setSpacing(12)
-        self.art_button = self._button("Open Art Studio", self.open_art_studio)
+        self.art_button = self._button("Open Art Studio", lambda: self.open_workspace(ART))
         self.art_button.setMinimumHeight(38)
         self.art_button.setDefault(True)
         self.art_note = QLabel(wordWrap=True)
         grid.addWidget(self._card("Art Studio", "Make Cricut stencils, impressionist paintings and AI art from your photos.",
                                   self.art_button, self.art_note), 0, 0)
+        self.library_button = self._button("Open Project Library", lambda: self.open_workspace(LIBRARY))
+        self.library_button.setMinimumHeight(38)
+        grid.addWidget(self._card("Project Library", "Browse photos and results, and see where each one came from.",
+                                  self.library_button), 0, 1)
+        self.workspace_buttons = {ART: self.art_button, LIBRARY: self.library_button}
         self.planned_buttons = []
-        for index, (title, text, state, tip) in enumerate(PLANNED, 1):
+        for index, (title, text, state, tip) in enumerate(PLANNED, len(self.workspace_buttons)):
             button = QPushButton(state, enabled=False)
             button.setMinimumHeight(38)
             card = self._card(title, text, button)
@@ -280,8 +283,10 @@ class HubWindow(QMainWindow):
                                       else "Add the Project Found")
 
         usable = bool(active and summary and summary.state == OK)
-        self.art_button.setEnabled(usable and not self.launcher.running)
-        self.art_button.setText("Opening Art Studio…" if self.launcher.running else "Open Art Studio")
+        for workspace, button in self.workspace_buttons.items():
+            opening = self.launcher.running and self.launcher.workspace == workspace
+            button.setEnabled(usable and not self.launcher.running)
+            button.setText(f"Opening {workspace.title}…" if opening else f"Open {workspace.title}")
         self.art_note.setText("" if usable or (active and not summary) else "Choose a project first." if not active
                               else "This project can't be opened right now.")
         self.art_note.setVisible(bool(self.art_note.text()))
@@ -408,13 +413,13 @@ class HubWindow(QMainWindow):
 
     # ---- workspaces ----------------------------------------------------------------
 
-    def open_art_studio(self):
+    def open_workspace(self, workspace: Workspace):
         active = self.registry.active
         if not active or self.launcher.running:
             return
         self.message.hide()
-        if self.launcher.start(active.folder):
-            self.registry.note_opened(active.hub_project_id, "art")
+        if self.launcher.start(active.folder, workspace):
+            self.registry.note_opened(active.hub_project_id, workspace.key)
             self._show()
 
     def _workspace_ready(self):
@@ -434,14 +439,14 @@ class HubWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
-        self.art_button.setFocus()
+        self.workspace_buttons[self.launcher.workspace].setFocus()
 
     def closeEvent(self, event):
         if self.launcher.running:
             if not self.isVisible():
-                event.ignore()       # Art Studio is in use; the Hub comes back when it closes
+                event.ignore()       # a workspace is in use; the Hub comes back when it closes
                 return
-            if not self.confirm("Art Studio is still opening", "Stop it and close the Hub?"):
+            if not self.confirm(f"{self.launcher.workspace.title} is still opening", "Stop it and close the Hub?"):
                 event.ignore()
                 return
             self.launcher.finished.disconnect(self._workspace_finished)

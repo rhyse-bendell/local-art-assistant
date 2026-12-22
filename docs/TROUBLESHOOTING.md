@@ -7,7 +7,7 @@ Run `scripts\Setup_Art_Lab.bat` again first. It repairs most problems and never 
 | Windows says it protected your PC | Choose **More info**, then **Run anyway**. The scripts aren't signed. |
 | Python 3.12 was not found | Let setup install it, or get 3.12 (64-bit) from python.org. Then run setup again. |
 | Another OpenCV package conflicts | Delete the `.venv` folder and run setup again. |
-| The window doesn't appear | Look in `runtime\logs`: `hub.log` for the Hub, `app.log` and `art_studio.log` for Art Studio. |
+| The window doesn't appear | Look in `runtime\logs`: `hub.log` for the Hub, `app.log` for Art Studio, `library.log` for the Library. |
 | The Hub won't start | Use `scripts\Start_Art_Studio.bat` to open Art Studio without it. |
 | "Faerie Art Lab is already open" | Look for the Hub or Art Studio on the taskbar. |
 | A photo wasn't added | The message gives the reason. For HEIC photos from an iPhone, save them as JPG first. |

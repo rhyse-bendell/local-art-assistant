@@ -138,6 +138,6 @@ def test_manage_dialog(qtbot, open_hub, tmp_path):
 def test_future_workspaces_are_labelled_and_disabled(open_hub):
     w = open_hub()
     assert [(b.text(), b.isEnabled()) for b in w.planned_buttons] == [
-        ("Coming later", False), ("Coming next", False), ("Planned", False)]
+        ("Coming later", False), ("Planned", False)]
     assert GUIDE.is_file()
     w.close()

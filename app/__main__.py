@@ -53,20 +53,12 @@ def main(argv: list[str] | None = None) -> int:
             return hub_link.EXIT_NOT_OPENED
         window.show()
         QTimer.singleShot(0, lambda: hub_link.send(hub_link.READY))
-        app.aboutToQuit.connect(_let_hub_take_focus)
+        app.aboutToQuit.connect(hub_link.let_hub_take_focus)
         return app.exec()
     window.show()
     if args.project:
         window.open_project(args.project)
     return app.exec()
-
-
-def _let_hub_take_focus() -> None:
-    """Windows only lets another program come to the front if the one in use agrees."""
-    if sys.platform == "win32":
-        import ctypes
-
-        ctypes.windll.user32.AllowSetForegroundWindow(-1)  # any process
 
 
 if __name__ == "__main__":
