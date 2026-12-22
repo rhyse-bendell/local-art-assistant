@@ -24,6 +24,7 @@ class Settings:
     comfy_cpu: bool = False      # run without a graphics card (extremely slow)
     checkpoint: str = DEFAULT_CHECKPOINT
     model_license_accepted: str = ""   # timestamp
+    save_mode: str = "new"       # new, replace or ask; a project may have its own
     window_geometry: str = ""
     splitters: dict = field(default_factory=dict)
 

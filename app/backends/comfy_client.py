@@ -66,6 +66,18 @@ def add_lora(workflow: dict, file_name: str, strength: float) -> dict:
     return workflow
 
 
+def add_subject_mask(workflow: dict, file_name: str) -> dict:
+    """Let the AI change only the masked part of the picture. White in the mask file means: may change."""
+    sampler, encoder = workflow[BINDINGS["denoise"][0]]["inputs"], "3"
+    workflow["mask"] = {"class_type": "LoadImageMask", "_meta": {"title": "Subject mask"},
+                        "inputs": {"image": file_name, "channel": "red"}}
+    workflow["masked"] = {"class_type": "SetLatentNoiseMask", "_meta": {"title": "Only the subject"},
+                          "inputs": {"samples": [encoder, 0], "mask": ["mask", 0]}}
+    assert sampler["latent_image"] == [encoder, 0]
+    sampler["latent_image"] = ["masked", 0]
+    return workflow
+
+
 class ComfyClient:
     def __init__(self, port: int = 8188, host: str = "127.0.0.1", transport=None):
         if not ipaddress.ip_address(host).is_loopback:

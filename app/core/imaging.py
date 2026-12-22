@@ -51,6 +51,10 @@ def load_rgb(path: Path, max_side: int | None = None) -> np.ndarray:
     return np.asarray(fit(flatten(img), max_side))
 
 
+def gray_to_rgb(gray: np.ndarray) -> np.ndarray:
+    return np.repeat(gray[..., None], 3, axis=2)
+
+
 def flatten(img: Image.Image) -> Image.Image:
     if img.mode == "RGBA":
         base = Image.new("RGB", img.size, "white")

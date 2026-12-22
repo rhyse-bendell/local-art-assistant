@@ -11,9 +11,10 @@ from shared.lora_registry import FAMILY_NAMES, SDXL
 
 from .. import styles
 from ..core.jobs import MAX_SEED, default_ai
-from ..pipelines import painter
+from ..pipelines import painter, stencil_presets, subject
 from ..pipelines.oil import OilParams
-from ..pipelines.stencil import StencilParams
+from ..pipelines.stencil import (AUTO, CUT_LEVELS, DETAILED, LINE_ART, MANUAL, PERSON, SILHOUETTE, WHOLE, StencilParams,
+                                upgrade)
 
 BOTH = "both"
 LOOKS = {"impressionist": "Impressionist", "monet": "Monet-like, light and airy",
@@ -35,6 +36,38 @@ STROKE_SLIDERS = (
     ("canvas_texture", "Canvas texture", "How much of the weave shows through."),
 )
 FILTER_SLIDERS = ("brightness", "vibrance", "contrast")   # also used by the two simple filters
+MODES = {SILHOUETTE: "Silhouette", DETAILED: "Detailed stencil", LINE_ART: "Line art"}
+SUBJECTS = {AUTO: "Main subject, found automatically", PERSON: "Person", MANUAL: "My corrected mask", WHOLE: "Whole image"}
+SAVE_MODES = {"new": "Always create new", "replace": "Replace active result", "ask": "Ask every time"}
+SUBJECT_PART, STRUCTURE, LINES, CUTTING = "Subject and mask", "Structure and tone", "Lines", "Cutting"
+# (setting, section, label, tooltip, kind and range). A slider has (low, high), a size in mm has (low, high, step).
+STENCIL_CONTROLS = (
+    ("mask_grow_mm", SUBJECT_PART, "Grow or shrink", "Moves the subject's edge outwards or inwards.", (-10, 10, 0.2)),
+    ("mask_smooth_mm", SUBJECT_PART, "Smooth edge", "Rounds off small bumps in the subject's edge.", (0, 10, 0.1)),
+    ("crop_padding", SUBJECT_PART, "Space around it", "In percent of the subject's size.", (0, 60)),
+    ("background_suppression", SUBJECT_PART, "Fade background", "How far a simplified background fades.", (0, 100)),
+    ("edge_sensitivity", STRUCTURE, "Edge sensitivity", "Higher finds fainter edges.", (0, 100)),
+    ("interior_detail", STRUCTURE, "Inside detail", "How many shapes and lines inside the subject are drawn.", (0, 100)),
+    ("outer_mm", STRUCTURE, "Outline", "Thickness of the line around the subject.", (0, 10, 0.1)),
+    ("shadows", STRUCTURE, "Shadows", "How much of the dark areas becomes solid black.", (0, 100)),
+    ("balance", STRUCTURE, "Black and white", "Right makes more black, left more white.", (-50, 50)),
+    ("local_contrast", STRUCTURE, "Local contrast", "Brings out shapes in areas of similar brightness.", (0, 100)),
+    ("noise_reduction", STRUCTURE, "Noise reduction", "Smooths grain and fine texture first.", (0, 100)),
+    ("simplification", STRUCTURE, "Simplify shapes", "Merges small shapes into larger, rounder ones.", (0, 100)),
+    ("min_detail_mm", STRUCTURE, "Smallest detail", "Smaller marks are left out.", (0.2, 10, 0.1)),
+    ("line_density", LINES, "Number of lines", "Few: only the strongest and longest lines.", (0, 100)),
+    ("stroke_mm", LINES, "Line thickness", "Of the lines inside the subject.", (0.2, 10, 0.1)),
+    ("line_smooth", LINES, "Smooth lines", "Makes lines flow and evens out wobbles.", (0, 100)),
+    ("line_simplify", LINES, "Straighten lines", "Turns curves into fewer, straighter pieces.", (0, 100)),
+    ("line_character", LINES, "Line style", "", {"brush": "Brush, tapered", "even": "Even pen", "carved": "Carved"}),
+    ("bridge_mm", CUTTING, "Bridge thickness", "Strips that hold loose pieces.", (0.2, 10, 0.1)),
+    ("bridge_strategy", CUTTING, "Bridge placement", "", {
+        "shortest": "Shortest way", "vertical": "Straight up or down", "double": "Two per piece, sturdier"}),
+    ("min_island_mm", CUTTING, "Smallest loose piece", "Loose pieces smaller than this are cut away.", (0, 30, 0.5)),
+    ("min_line_mm", CUTTING, "Narrowest opening", "Thinner openings are widened to this.", (0.2, 10, 0.1)),
+    ("min_gap_mm", CUTTING, "Narrowest gap", "Thinner strips between openings are cut away.", (0.2, 10, 0.1)),
+    ("cut_priority", CUTTING, "Detail or safety", "Left keeps fine details, right drops what is hard to cut.", (0, 100)),
+)
 THREE_STRENGTHS = (0.25, 0.4, 0.55)
 MM_PER_INCH = 25.4
 
@@ -69,6 +102,66 @@ def _spin(low: float, high: float, step: float, value: float, decimals: int = 2,
     return spin
 
 
+def applicable(now: dict, drawn: bool = True) -> set[str]:
+    """The settings that change the result, given the others. `drawn`: our own drawing is used, not only the AI's."""
+    mode, masked = now["mode"], now["subject"] != WHOLE
+    outlined = masked and now["background_treatment"] != "keep"
+    inside = bool(now["interior_detail"]) if mode != LINE_ART else bool(now["line_density"])
+    names = {"min_detail_mm"}
+    if masked:
+        names |= {"mask_grow_mm", "mask_smooth_mm"} | ({"crop_padding"} if now["crop"] else set())
+        names |= {"background_suppression"} if now["background_treatment"] == "simplify" else set()
+    if drawn:
+        toned = mode != SILHOUETTE and now["shadows"] or mode == SILHOUETTE and (now["interior_detail"] or not outlined)
+        names |= {"simplification"}
+        names |= {"line_density"} if mode == LINE_ART else {"interior_detail"}
+        names |= {"shadows"} if mode != SILHOUETTE else set()
+        names |= {"balance", "local_contrast"} if toned else set()
+        names |= {"noise_reduction"} if toned or inside else set()
+        if inside:
+            names |= {"edge_sensitivity", "stroke_mm", "line_smooth", "line_simplify"}
+            names |= {"line_character"} if mode != SILHOUETTE else set()
+        if outlined and mode != SILHOUETTE or mode == SILHOUETTE and inside:
+            names |= {"outer_mm"}
+        if outlined and mode == LINE_ART:
+            names |= {"line_smooth", "line_simplify"}
+    else:
+        names |= {"balance"} | ({"outer_mm"} if outlined else set())
+    if now["cut_safety"] != "off":
+        names |= {"min_line_mm", "min_gap_mm", "cut_priority"}
+        if now["islands"] == "bridge":
+            names |= {"bridge_mm", "bridge_strategy", "min_island_mm"}
+    return names
+
+
+class Section(QWidget):
+    """A heading that folds its settings away."""
+
+    def __init__(self, title: str):
+        super().__init__()
+        self.toggle = QToolButton(text=title, checkable=True)
+        self.toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.toggle.setArrowType(Qt.ArrowType.RightArrow)
+        self.toggle.toggled.connect(self._fold)
+        self.body = QWidget(visible=False)
+        self.form = QFormLayout(self.body)
+        self.form.setContentsMargins(9, 0, 0, 6)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        layout.addWidget(self.toggle)
+        layout.addWidget(self.body)
+
+    def _fold(self, on: bool):
+        self.toggle.setArrowType(Qt.ArrowType.DownArrow if on else Qt.ArrowType.RightArrow)
+        self.body.setVisible(on)
+
+
+def default_stencil() -> dict:
+    """New projects look for the subject, if the models for it are installed."""
+    return dataclasses.asdict(StencilParams(subject=AUTO if subject.available() else WHOLE))
+
+
 class ControlsPanel(QWidget):
     process_requested = Signal()
     cancel_requested = Signal()
@@ -76,6 +169,9 @@ class ControlsPanel(QWidget):
     style_changed = Signal(str)
     look_changed = Signal()            # a setting that alters the classical picture
     subject_edited = Signal(str)
+    edit_mask = Signal()
+    saving_changed = Signal()          # save mode, or whether it is only for this project
+    choose_target = Signal()
 
     def __init__(self, units: str = "in"):
         super().__init__()
@@ -131,18 +227,40 @@ class ControlsPanel(QWidget):
         self.cancel_button = QPushButton("Cancel", enabled=False)
         self.cancel_button.clicked.connect(self.cancel_requested)
         layout.addStretch(1)
-        outer = QVBoxLayout(self)   # the action buttons stay visible below the scrolling settings
+        self.save_mode = _combo(SAVE_MODES)
+        self.save_mode.setAccessibleName("Save new results")
+        self.save_mode.setToolTip("Always create new: every result is kept.\n"
+                                  "Replace active result: the new one takes over; the previous version is kept.\n"
+                                  "Ask every time: choose when you press Process.")
+        self.save_here = QCheckBox("Only for this project")
+        self.save_target = QPushButton("Choose What to Replace…")
+        self.save_note = QLabel(wordWrap=True)
+        self.save_mode.activated.connect(lambda _i: self.saving_changed.emit())
+        self.save_here.clicked.connect(lambda _on: self.saving_changed.emit())
+        self.save_target.clicked.connect(self.choose_target)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Saving"))
+        row.addWidget(self.save_mode, 1)
+        outer = QVBoxLayout(self)   # saving and the action buttons stay visible below the scrolling settings
         outer.addWidget(scroll, 1)
+        outer.addLayout(row)
+        outer.addWidget(self.save_here)
+        outer.addWidget(self.save_target)
+        outer.addWidget(self.save_note)
         outer.addWidget(self.process_button)
         outer.addWidget(self.cancel_button)
 
-        for combo in (self.detail, self.islands, self.technique, self.brush):
+        for combo in (self.detail, self.islands, self.technique, self.brush, self.mode, self.subject_mode,
+                      self.background_treatment, self.stencil_look):
             combo.currentIndexChanged.connect(lambda _i: self._look_edited())
-        for slider in (self.edge, *self.strokes.values()):
+        self.cut_safety.currentIndexChanged.connect(lambda _i: self._cut_level_chosen())
+        for slider in self.strokes.values():
             slider.valueChanged.connect(lambda _v: self._look_edited())
-        for spin in (self.width, self.stroke, self.min_detail):
-            spin.valueChanged.connect(lambda _v: self._look_edited())
-        self.cut_safe.toggled.connect(lambda _on: self._look_edited())
+        for widget in self.stencil_controls.values():
+            signal = widget.currentIndexChanged if isinstance(widget, QComboBox) else widget.valueChanged
+            signal.connect(lambda _v: self._look_edited())
+        self.width.valueChanged.connect(lambda _v: self._look_edited())
+        self.crop.toggled.connect(lambda _on: self._look_edited())
         self.style_buttons.idToggled.connect(self._style_toggled)
         self.method_buttons.idToggled.connect(lambda _id, on: on and self._refresh())
         self.set_ai_status(False, "Checking the AI engine…")
@@ -166,11 +284,27 @@ class ControlsPanel(QWidget):
         return group
 
     def _build_basic(self, layout, units):
-        self.stencil_box = QGroupBox("Stencil settings")
-        form = QFormLayout(self.stencil_box)
-        d = StencilParams()
-        self.detail = _combo({"simplified": "Simplified", "balanced": "Balanced", "detailed": "Detailed"})
-        self.width_mm = d.width_mm
+        self.stencil_box = QGroupBox("Drawing")
+        form = self.stencil_form = QFormLayout(self.stencil_box)
+        self.preset = _combo({**{k: v[0] for k, v in stencil_presets.PRESETS.items()}, "custom": "Custom"})
+        self.preset.setToolTip("Sets the controls below. You can change any of them afterwards.")
+        self.preset.activated.connect(lambda _i: self.apply_preset(self.preset.currentData()))
+        self.mode = _combo(MODES)
+        self.mode.setToolTip("Silhouette: the shape, with little inside.\nDetailed stencil: black and white areas to cut.\n"
+                             "Line art: a drawing made of lines. Not cut-safe unless you turn that on.")
+        self.subject_mode = _combo(SUBJECTS)
+        self.edit_mask_button = QPushButton("See and Edit Mask…")
+        self.edit_mask_button.clicked.connect(self.edit_mask)
+        self.subject_note = QLabel(wordWrap=True)
+        self.background_treatment = _combo({"remove": "Remove", "simplify": "Simplify", "keep": "Keep"})
+        self.detail = _combo({"very_simple": "Very simple", "simplified": "Simplified", "balanced": "Balanced",
+                              "detailed": "Detailed", "very_detailed": "Very detailed"})
+        self.stencil_look = _combo({"clean": "Clean", "woodcut": "Woodcut", "storybook": "Storybook",
+                                    "bold": "Bold graphic"})
+        self.cut_safety = _combo({"off": "Off", "moderate": "Moderate", "strong": "Strong"})
+        self.cut_safety.setToolTip("Joins loose pieces and widens parts too thin to cut. Strong uses thicker bridges and "
+                                   "drops more fine detail.")
+        self.width_mm = StencilParams().width_mm
         self.width = _spin(0.4, 39.3, 0.25, 3.0)
         self.units = _combo({"in": "inches", "mm": "mm"})
         self.width.valueChanged.connect(self._width_edited)
@@ -178,18 +312,38 @@ class ControlsPanel(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.width, 1)
         row.addWidget(self.units)
-        self.cut_safe = QCheckBox("Cut-safe stencil and SVG")
-        self.cut_safe.setToolTip("Also makes a version with no loose pieces, ready to cut.")
-        self.cut_safe.toggled.connect(lambda _on: self._refresh())
-        self.islands = _combo({"bridge": "Join with bridges", "fill": "Fill in solid"})
-        self.islands.setToolTip("Loose pieces are white areas completely surrounded by cut-out black.\n"
-                                "Bridges keep them, held by thin strips. Fill cuts them away.")
-        form.addRow("Detail", self.detail)
-        form.addRow("Finished width", row)
-        form.addRow(self.cut_safe)
-        form.addRow("Loose pieces", self.islands)
+        for label, field in (("Preset", self.preset), ("Output", self.mode), ("Subject", self.subject_mode)):
+            form.addRow(label, field)
+        form.addRow(self.edit_mask_button)
+        form.addRow(self.subject_note)
+        for label, field in (("Background", self.background_treatment), ("Detail", self.detail),
+                             ("Style", self.stencil_look), ("Cut safety", self.cut_safety), ("Finished width", row)):
+            form.addRow(label, field)
         layout.addWidget(self.stencil_box)
         self.units.setCurrentIndex(self.units.findData(units))
+
+        self.sections = {name: Section(name) for name in (SUBJECT_PART, STRUCTURE, LINES, CUTTING)}
+        self.stencil_controls, self._stencil_rows = {}, {}
+        self.crop = QCheckBox("Crop to the subject")
+        self.sections[SUBJECT_PART].form.addRow(self.crop)
+        self.islands = _combo({"bridge": "Join with bridges", "fill": "Cut them away"})
+        self.islands.setToolTip("Loose pieces are white areas completely surrounded by cut-out black.")
+        self.sections[CUTTING].form.addRow("Loose pieces", self.islands)
+        for name, section, label, tip, how in STENCIL_CONTROLS:
+            if isinstance(how, dict):
+                row = control = _combo(how)
+            elif len(how) == 2:
+                row, control = _slider(*how, 0)
+            else:
+                row = control = _spin(how[0], how[1], how[2], how[0], 1, " mm")
+            row.setToolTip(tip)
+            control.setAccessibleName(label)
+            self.sections[section].form.addRow(label, row)
+            self.stencil_controls[name], self._stencil_rows[name] = control, (self.sections[section].form, row)
+        self.background = _combo({"transparent": "Transparent", "white": "White"})
+        self.sections[CUTTING].form.addRow("PNG background", self.background)
+        for section in self.sections.values():
+            layout.addWidget(section)
 
         self.oil_box = QGroupBox("Brushwork")
         self.oil_form = QFormLayout(self.oil_box)
@@ -236,18 +390,6 @@ class ControlsPanel(QWidget):
         layout.addWidget(self.ai_box)
 
     def _build_advanced(self, layout):
-        self.stencil_adv = QGroupBox("Stencil, advanced")
-        form = QFormLayout(self.stencil_adv)
-        edge_row, self.edge = _slider(0, 100, 50)
-        self.stroke = _spin(0.2, 20, 0.1, 1.0, 1, " mm")
-        self.min_detail = _spin(0.2, 20, 0.1, 1.0, 1, " mm")
-        self.background = _combo({"transparent": "Transparent", "white": "White"})
-        form.addRow("Edge sensitivity", edge_row)
-        form.addRow("Line thickness", self.stroke)
-        form.addRow("Smallest detail", self.min_detail)
-        form.addRow("PNG background", self.background)
-        layout.addWidget(self.stencil_adv)
-
         self.oil_adv = QGroupBox("Oil paint effect, advanced")
         form = QFormLayout(self.oil_adv)
         self.technique = _combo({"strokes": "Brushstrokes", "oil": "Simple daubs", "soft": "Smooth stylization"})
@@ -326,7 +468,7 @@ class ControlsPanel(QWidget):
         painting = not stencil and (classical or self.from_strokes.isChecked())
         self.oil_box.setVisible(painting)
         self.ai_box.setVisible(ai)
-        self.from_strokes.setVisible(not stencil)
+        self.from_strokes.setText("Start from the drawing above" if stencil else "Start from the brushwork above")
         self.subject.setVisible(ai)
         self.subject_label.setVisible(ai)
         brushwork = self.technique.currentData() == "strokes"
@@ -334,11 +476,11 @@ class ControlsPanel(QWidget):
         self.oil_form.setRowVisible(self.look, brushwork)
         for name, row in self._stroke_rows.items():
             self.oil_form.setRowVisible(row, brushwork or name in FILTER_SLIDERS)
-        self.stencil_adv.setVisible(stencil and advanced)
+        self._refresh_stencil(stencil, drawn=classical or self.from_strokes.isChecked())
+        self.advanced_toggle.setVisible(ai or painting)
         self.oil_adv.setVisible(painting and advanced)
         self.ai_adv.setVisible(ai and advanced)
-        self.islands.setEnabled(self.cut_safe.isChecked())
-        self.negative.setPlaceholderText(styles.AI_PRESETS[self.current_style()]["negative"])
+        self.negative.setPlaceholderText(styles.ai_words(self.current_style(), self.mode.currentData() if stencil else "")[1])
         self.guidance_label.setText(
             "Guidance for the AI" if ai else
             "Guidance (saved as a note; Classical doesn't use it)")
@@ -346,10 +488,59 @@ class ControlsPanel(QWidget):
         self._scroll.setMinimumWidth(self._body.minimumSizeHint().width()
                                      + self._scroll.verticalScrollBar().sizeHint().width())
 
+    def _refresh_stencil(self, shown: bool, drawn: bool):
+        """Show only the settings that change the result with the current choices."""
+        now = self._read_stencil()
+        applies = applicable(now, drawn)
+        for name, (form, row) in self._stencil_rows.items():
+            form.setRowVisible(row, name in applies)
+        whole = now["subject"] == WHOLE
+        cutting = now["cut_safety"] != "off"
+        self.crop.setVisible(not whole)
+        self.stencil_form.setRowVisible(self.background_treatment, not whole)
+        self.sections[CUTTING].form.setRowVisible(self.islands, cutting)
+        self.sections[SUBJECT_PART].setVisible(shown and not whole)
+        self.sections[STRUCTURE].setVisible(shown)
+        self.sections[LINES].setVisible(shown and "stroke_mm" in applies)
+        self.sections[CUTTING].setVisible(shown)
+        ready = subject.available()
+        for kind in (AUTO, PERSON):
+            item = self.subject_mode.model().item(self.subject_mode.findData(kind))
+            item.setEnabled(subject.available(kind))
+        self.stencil_form.setRowVisible(self.subject_note, not ready)
+        self.subject_note.setText("" if ready else f"The subject finder isn't installed yet. {subject.SETUP_HINT}")
+        self.preset.setCurrentIndex(self.preset.findData(stencil_presets.matching(now, default_stencil())))
+
+    def _cut_level_chosen(self):
+        if self._restoring:
+            return
+        self._restoring = True
+        for name, value in CUT_LEVELS.get(self.cut_safety.currentData(), {}).items():
+            self.stencil_controls[name].setValue(value)
+        self._restoring = False
+        self._look_edited()
+
+    def apply_preset(self, name: str):
+        if name == "custom":
+            return
+        self._restoring = True
+        self._write_stencil(stencil_presets.settings(name, self._read_stencil(), default_stencil()))
+        self._restoring = False
+        self._refresh()
+        self.look_changed.emit()
+
+    def choose_subject(self, kind: str):
+        self.subject_mode.setCurrentIndex(self.subject_mode.findData(kind))
+
+    def preset_name(self) -> str:
+        return self.preset.currentData() if self.current_style() == styles.STENCIL else self.look.currentData()
+
     def _look_edited(self):
         if self._restoring:
             return
         self._name_look()
+        if self.current_style() == styles.STENCIL:
+            self._refresh()
         self.look_changed.emit()
 
     def _name_look(self):
@@ -417,21 +608,29 @@ class ControlsPanel(QWidget):
         self._choose_lora(data["lora"])
 
     def _read_stencil(self) -> dict:
-        return {"detail": self.detail.currentData(), "edge_sensitivity": self.edge.value(),
-                "stroke_mm": round(self.stroke.value(), 2), "width_mm": round(self.width_mm, 3),
-                "min_detail_mm": round(self.min_detail.value(), 2), "islands": self.islands.currentData(),
-                "background": self.background.currentData(), "cut_safe": self.cut_safe.isChecked()}
+        values = {name: w.currentData() if isinstance(w, QComboBox) else
+                  round(w.value(), 2) if isinstance(w, QDoubleSpinBox) else w.value()
+                  for name, w in self.stencil_controls.items()}
+        values |= {"mode": self.mode.currentData(), "subject": self.subject_mode.currentData(),
+                   "detail": self.detail.currentData(), "background_treatment": self.background_treatment.currentData(),
+                   "look": self.stencil_look.currentData(), "cut_safety": self.cut_safety.currentData(),
+                   "width_mm": round(self.width_mm, 3), "crop": self.crop.isChecked(),
+                   "islands": self.islands.currentData(), "background": self.background.currentData()}
+        return {f.name: values[f.name] for f in dataclasses.fields(StencilParams)}
 
     def _write_stencil(self, data: dict) -> None:
-        self.detail.setCurrentIndex(self.detail.findData(data["detail"]))
-        self.edge.setValue(data["edge_sensitivity"])
-        self.stroke.setValue(data["stroke_mm"])
+        for combo, name in ((self.mode, "mode"), (self.subject_mode, "subject"), (self.detail, "detail"),
+                            (self.background_treatment, "background_treatment"), (self.stencil_look, "look"),
+                            (self.cut_safety, "cut_safety"), (self.islands, "islands"), (self.background, "background")):
+            combo.setCurrentIndex(combo.findData(data[name]))
+        self.crop.setChecked(data["crop"])
+        for name, widget in self.stencil_controls.items():
+            if isinstance(widget, QComboBox):
+                widget.setCurrentIndex(widget.findData(data[name]))
+            else:
+                widget.setValue(data[name])
         self.width_mm = data["width_mm"]
         self._units_changed()
-        self.min_detail.setValue(data["min_detail_mm"])
-        self.islands.setCurrentIndex(self.islands.findData(data["islands"]))
-        self.background.setCurrentIndex(self.background.findData(data["background"]))
-        self.cut_safe.setChecked(data["cut_safe"])
 
     def _read_oil(self) -> dict:
         return {**{name: slider.value() for name, slider in self.strokes.items()},
@@ -467,7 +666,7 @@ class ControlsPanel(QWidget):
         self._restoring = True
         ai = state.get("ai", {})
         self._ai_by_style = {s: {**default_ai(s), **ai.get(s, {})} for s in styles.AI_PRESETS}
-        self._write_stencil({**dataclasses.asdict(StencilParams()), **state.get("stencil", {})})
+        self._write_stencil({**default_stencil(), **upgrade(state.get("stencil", {}))})
         self._write_oil({**dataclasses.asdict(OilParams()), **state.get("oil", {})})
         self.guidance.setPlainText(state.get("guidance", ""))
         style, method = state.get("style", styles.STENCIL), state.get("method", styles.CLASSICAL)

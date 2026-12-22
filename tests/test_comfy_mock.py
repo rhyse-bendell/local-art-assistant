@@ -51,7 +51,7 @@ def test_ai_stencil_records_everything(lab):
     d = run.data
     assert d["effective_prompt"].startswith("bold shapes, ") and d["user_guidance"] == "bold shapes"
     assert isinstance(d["seed"], int) and d["checkpoint_name"] == "sd_xl_base_1.0.safetensors"
-    assert [d[k] for k in ("denoise", "steps", "sampler")] == [0.45, 24, "dpmpp_2m"]
+    assert [d[k] for k in ("denoise", "steps", "sampler")] == [0.5, 24, "dpmpp_2m"]
     sent = read_json(run.folder / "workflow_api.json")
     assert sent == fake.prompts[d["prompt_id"]][1]
     assert sent["6"]["inputs"]["seed"] == d["seed"] and sent["4"]["inputs"]["text"] == d["effective_prompt"]

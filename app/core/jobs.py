@@ -15,16 +15,17 @@ import numpy as np
 from shared import lora_registry
 
 from .. import styles
-from ..backends.comfy_client import ComfyError, add_lora, build_workflow
+from ..backends.comfy_client import ComfyError, add_lora, add_subject_mask, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
-from ..pipelines import oil, painter, stencil
-from . import imaging
+from ..pipelines import drawing, oil, painter, stencil
+from . import imaging, masks
 from .gpu_lock import training_is_running
 from .metadata import atomic_write_bytes, atomic_write_json, cached_sha256, sha256_file
-from .projects import Project, Run
+from .projects import Project, ProjectError, Run
 
 log = logging.getLogger(__name__)
 MAX_SEED = 2**48
+SOURCE_SIDE = 4000       # stencils crop to the subject, so more of the photo is read than is drawn
 
 
 class JobCanceled(Exception):
@@ -39,7 +40,7 @@ class AIParams:
     max_side: int = 1024
     negative: str = ""             # empty: the style's preset
     cfg: float = 7.0               # how strictly to follow the prompt
-    from_strokes: bool = False     # paintings: start from the brushstroke version, not the bare photo
+    from_strokes: bool = False     # start from our own painting or drawing, not the bare photo
     lora: dict | None = None       # model_id, name and strength
 
     def __post_init__(self):
@@ -96,7 +97,7 @@ def check_parameters(style: str, method: str, params: dict) -> None:
     if method == styles.AI:
         AIParams(**params.pop("ai"))
     if style == styles.STENCIL:
-        stencil.StencilParams(**params)
+        stencil.StencilParams.from_saved(params)
     else:
         oil.OilParams(**params)
 
@@ -125,9 +126,15 @@ def _run_classical(job: Job, source) -> None:
     run.update(backend={"name": "opencv", "version": cv2.__version__, "python": platform.python_version()},
                durable=False)
     if run.data["style"] == styles.STENCIL:
-        rgb = imaging.load_rgb(source, stencil.WORKING_SIDE)
+        settings = stencil.StencilParams.from_saved(params)
+        if run.data.get("made_from"):
+            _make_cut_safe_copy(job, settings)
+            return
+        rgb = imaging.load_rgb(source, SOURCE_SIDE)
+        mask = _subject_mask(job, settings, rgb)
         job.stage("Classical processing")
-        _save_stencil(job, rgb, stencil.StencilParams(**params), prefix="")
+        result = stencil.process(rgb, settings, SVG_TITLE, checkpoint=job.checkpoint, mask=mask)
+        _save_stencil(job, result, prefix="")
         return
     full, _ = imaging.open_upright(source)
     settings = oil.OilParams(**params)
@@ -145,10 +152,34 @@ def _run_classical(job: Job, source) -> None:
                          "reduced_from_source": max(full.size) > limit})
 
 
-def _save_stencil(job: Job, rgb, params: stencil.StencilParams, prefix: str) -> None:
+SVG_TITLE = "Faerie Art Lab stencil"  # no file names or people's names inside exported files
+
+
+def _subject_mask(job: Job, params: stencil.StencilParams, rgb) -> np.ndarray | None:
+    """The mask for this run. Its exact version is recorded, and a copy is kept with the result."""
+    if params.subject == stencil.WHOLE:
+        return None
+    job.stage("Finding the subject")
+    chosen = (job.run.data.get("mask") or {}).get("mask_id")
+    mask, record = masks.get(job.project, job.run.data["source_image_id"], params.subject, rgb, chosen)
+    job.run.update(mask={k: record.get(k) for k in ("mask_id", "kind", "sha256", "model")}, durable=False)
+    imaging.save(job.run.path("inputs/subject_mask.png"), mask)
+    return mask
+
+
+def _make_cut_safe_copy(job: Job, params: stencil.StencilParams) -> None:
+    """Turn the line art of an earlier result into a cut-safe stencil, without drawing it again."""
+    earlier = job.project.runs.get(job.run.data["made_from"])
+    art_file = earlier and next((f for f in earlier.files() if f.name in ("line_art.png", "ai_line_art.png")), None)
+    if art_file is None:
+        raise ProjectError("The line art this should be made from is no longer in the project.")
+    job.stage("Making it safe to cut")
+    art = np.where(imaging.load_rgb(art_file)[..., 0] > 127, 255, 0).astype(np.uint8)
+    _save_stencil(job, stencil.finish(art, params, SVG_TITLE, checkpoint=job.checkpoint), prefix="")
+
+
+def _save_stencil(job: Job, result: stencil.StencilResult, prefix: str) -> None:
     run = job.run
-    title = "Faerie Art Lab stencil"  # no file names or people's names inside exported files
-    result = stencil.process(rgb, params, title, already_drawn=bool(prefix), checkpoint=job.checkpoint)
     job.stage("Saving")
     dpi = result.size["dpi"]
     for name, image in result.intermediates.items():
@@ -165,6 +196,7 @@ def _save_stencil(job: Job, rgb, params: stencil.StencilParams, prefix: str) -> 
     else:
         imaging.save(run.path(f"outputs/{prefix}line_art_transparent.png"),
                      stencil.transparent(result.line_art), dpi)
+        atomic_write_bytes(run.path(f"outputs/{prefix}line_art.svg"), result.svg.encode("utf-8"), durable=False)
     run.log(f"Stencil checks: {json.dumps(result.warnings)}")
     _finish(run, primary, output_size=result.size, warnings={**run.data["warnings"], **result.warnings})
 
@@ -192,7 +224,12 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         lora = lora_registry.find(job.project.folder, ai.lora["model_id"], ai.lora["name"],
                                   lora_registry.checkpoint_family(checkpoint) if checkpoint else lora_registry.SDXL)
 
-    rgb = imaging.load_rgb(source, ai.max_side)
+    drawing_settings = mask = None
+    if style == styles.STENCIL:
+        drawing_settings = stencil.StencilParams.from_saved(params)
+        rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai)
+    else:
+        rgb = imaging.load_rgb(source, ai.max_side)
     grow = ai.max_side / max(rgb.shape[:2])
     if grow > 1:  # SDXL draws poorly below the size it was trained at, so small photos are enlarged
         rgb = cv2.resize(rgb, None, fx=grow, fy=grow, interpolation=cv2.INTER_CUBIC)
@@ -204,17 +241,25 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     imaging.save(run.path("inputs/staged.png"), staged)
 
     seed = ai.seed if ai.seed is not None else random.randrange(MAX_SEED)
-    positive = styles.assemble_prompt(style, run.data["user_guidance"], run.data.get("subject", ""))
+    mode, look = (drawing_settings.mode, drawing_settings.look) if drawing_settings else ("", "")
+    positive = styles.assemble_prompt(style, run.data["user_guidance"], run.data.get("subject", ""), mode, look)
     if lora and lora.trigger_word and lora.trigger_word not in positive:
         positive = f"{lora.trigger_word}, {positive}"
-    negative = ai.negative.strip() or preset["negative"]
+    negative = ai.negative.strip() or styles.ai_words(style, mode)[1]
     client = runtime.client()
-    uploaded = output = prompt_id = staged_lora = None
+    uploaded = uploaded_mask = output = prompt_id = staged_lora = None
     try:
         uploaded = client.upload_image(f"{run.id}.png", imaging.encode(staged))
         workflow = build_workflow(preset["workflow"], checkpoint=status.checkpoint, image=uploaded,
                                   positive=positive, negative=negative, seed=seed, steps=ai.steps,
                                   denoise=ai.denoise, cfg=ai.cfg)
+        if mask is not None and drawing_settings.background_treatment == "remove":
+            # The AI may work a little past the subject's edge, and leaves the white around it alone.
+            reach = cv2.dilate(mask, stencil.disc(ai.max_side * 0.03))
+            reach = cv2.resize(reach, (width, height), interpolation=cv2.INTER_LINEAR)
+            imaging.save(run.path("inputs/ai_may_change.png"), reach)
+            uploaded_mask = client.upload_image(f"{run.id}_mask.png", imaging.encode(imaging.gray_to_rgb(reach)))
+            workflow = add_subject_mask(workflow, uploaded_mask)
         if lora:
             staged_lora = runtime.stage_lora(lora.file, lora.model_id, client)
             workflow = add_lora(workflow, staged_lora, ai.lora["strength"])
@@ -240,6 +285,8 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         data, output = client.fetch_output(entry)
     finally:
         _tidy(client, runtime, prompt_id, uploaded, output)
+        if uploaded_mask:
+            _tidy(client, runtime, None, uploaded_mask, None)
         if staged_lora:
             runtime.unstage_lora(staged_lora)
         client.close()
@@ -250,9 +297,27 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     imaging.save(raw_path, raw)  # re-encoded, so no workflow text stays inside the file
     job.stage("Postprocessing")
     if style == styles.STENCIL:
-        _save_stencil(job, raw, stencil.StencilParams(**params), prefix="ai_")
+        result = stencil.process(raw, drawing_settings, SVG_TITLE, already_drawn=True, checkpoint=job.checkpoint, mask=mask)
+        _save_stencil(job, result, prefix="ai_")
     else:
         _finish(run, "outputs/ai_raw.png", output_size={"pixels": [width, height]})
+
+
+def _ai_starting_picture(job: Job, source, params: stencil.StencilParams, ai: AIParams):
+    """(picture, mask) for an AI stencil: the subject alone on white, already partly drawn, so the AI can't lose it."""
+    photo = imaging.load_rgb(source, SOURCE_SIDE)
+    mask = _subject_mask(job, params, photo)
+    job.stage("Preparing the subject")
+    composition = drawing.compose(photo, mask, params, ai.max_side)
+    job.checkpoint()
+    gray = cv2.cvtColor(composition.rgb, cv2.COLOR_RGB2GRAY)
+    if ai.from_strokes:
+        ink, _ = drawing.draw(composition, params)
+        # Mostly our drawing, with enough of the photo's tones left for the AI to see what it is.
+        gray = cv2.addWeighted(255 - cv2.GaussianBlur(ink, (0, 0), 1.0), 0.65, gray, 0.35, 0)
+    if composition.mask is not None and params.background_treatment == "remove":
+        gray = np.where(composition.mask > 127, gray, 255).astype(np.uint8)
+    return imaging.gray_to_rgb(gray), composition.mask
 
 
 def _announce(job: Job, name: str) -> None:

@@ -43,8 +43,8 @@ def test_a05_known_islands_are_removed_and_counted(mode):
         assert mask[450, 400] == 255 and mask[450, 1200] == 255
 
 
-def test_bridges_are_as_wide_as_the_smallest_detail():
-    params = StencilParams(islands="bridge", min_detail_mm=2.0)
+def test_bridges_are_as_wide_as_chosen():
+    params = StencilParams(islands="bridge", bridge_mm=2.0)
     mask, _, _ = stencil.make_cut_safe(rings(), params)
     pixels = int(2.0 * 1600 / 76.2)
     # Eroding the material by just under half the bridge width must not break it apart.

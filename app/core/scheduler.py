@@ -13,7 +13,7 @@ from ..backends.comfy_runtime import ComfyRuntime
 from .imaging import ImageError
 from .jobs import Job, JobCanceled, execute
 from .metadata import now_iso
-from .projects import CANCELED, COMPLETED, FAILED, RUNNING
+from .projects import CANCELED, COMPLETED, FAILED, RUNNING, ProjectError
 
 log = logging.getLogger(__name__)
 FINISHED = {COMPLETED, FAILED, CANCELED}
@@ -95,12 +95,12 @@ class RunScheduler:
             run.update(status=RUNNING, started_at=now_iso(), durable=False)
             self._execute(job, self.runtime)
             run.log("Complete")
-            run.update(status=COMPLETED, stage="Complete", completed_at=now_iso())
+            job.project.complete_run(run)
         except (JobCanceled, ComfyCanceled):
             run.log("Canceled")
             run.update(status=CANCELED, stage="Canceled", completed_at=now_iso())
         except Exception as exc:
-            expected = isinstance(exc, (ComfyError, CatalogError, ImageError, ValueError, OSError))
+            expected = isinstance(exc, (ComfyError, CatalogError, ImageError, ProjectError, ValueError, OSError))
             (log.warning if expected else log.exception)("Run %s failed: %s", run.id, exc)
             message = _readable(exc)
             try:

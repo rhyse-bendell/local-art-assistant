@@ -4,10 +4,12 @@ import logging
 import random
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
 from PySide6.QtCore import QByteArray, QLockFile, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
-                               QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
+                               QHeaderView, QInputDialog, QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -17,19 +19,22 @@ from . import APP_NAME, styles
 from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
-from .core import imaging
-from .core.jobs import MAX_SEED, Job, JobCanceled, check_parameters
-from .core.projects import COMPLETED, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
+from .core import imaging, masks
+from .core.jobs import MAX_SEED, SOURCE_SIDE, Job, JobCanceled, check_parameters
+from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
-from .pipelines import oil, stencil
-from .widgets.controls import ControlsPanel
+from .pipelines import oil, stencil, subject
+from .widgets.controls import SUBJECTS, ControlsPanel, default_stencil
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
 from .widgets.gallery import Gallery
+from .widgets.history import HistoryPanel, SaveChoiceDialog, TargetDialog, summary, title, when
+from .widgets.mask_editor import MaskEditor
 from .widgets.viewer import CompareView
 
 log = logging.getLogger(__name__)
+QUICK_SIDE = 800          # stencil previews are drawn at this size first, then at full size
 IMAGE_FILTER = "Photos (*.jpg *.jpeg *.png *.webp)"
 VIEWS = {"original": "Original", "latest": "Original | Latest", "divider": "Before / After",
          "classical": "Classical", "ai": "AI", "both": "Compare Both"}
@@ -44,7 +49,7 @@ class _Bridge(QObject):
     import_done = Signal(object, object)
     export_done = Signal(int, str, str)
     health_ready = Signal(str)
-    preview_ready = Signal(int, object, str)
+    preview_ready = Signal(int, object, str, str)     # number, picture, problem, title
 
 
 class _Task(QRunnable):
@@ -80,6 +85,12 @@ class MainWindow(QMainWindow):
         self.preview_pool.setMaxThreadCount(1)
         self._preview_number = 0       # the newest request; older ones give up
         self._preview = None           # name of the preview on screen
+        self._preview_title = ""
+        self._preview_problem = ""
+        self._targets: dict[tuple, str] = {}   # (photo, style, method) -> the result the user chose to replace
+        self._session_saving = ""      # the answer to 'Ask every time', if it is to be remembered
+        self._comparing: list = []     # results picked for comparison
+        self._focus = ""               # method of the result picked last
         self._preview_source = None    # (photo path, pixels), so dragging a slider doesn't reload the photo
         self._preview_timer = QTimer(self, interval=200, singleShot=True)
         self._preview_timer.timeout.connect(self._start_preview)
@@ -221,7 +232,9 @@ class MainWindow(QMainWindow):
         self.details = QPlainTextEdit(readOnly=True)
         self.log_view = QPlainTextEdit(readOnly=True, maximumBlockCount=1000)
         self.tabs = QTabWidget()
+        self.results = HistoryPanel()
         self.tabs.addTab(self.jobs, "Jobs")
+        self.tabs.addTab(self.results, "Results")
         self.tabs.addTab(self.details, "Details")
         self.tabs.addTab(self.log_view, "Log")
         bottom = QWidget()
@@ -232,7 +245,7 @@ class MainWindow(QMainWindow):
         self.bottom_buttons = {}
         for name, text, handler in (
                 ("export", "Export Selected…", lambda: self.export_dialog(ExportDialog.SHOWN)),
-                ("export_all", "Export All Completed…", lambda: self.export_dialog(ExportDialog.ALL)),
+                ("export_all", "Export All…", lambda: self.export_dialog(ExportDialog.ALL)),
                 ("artifacts", "Open Artifacts", self.artifacts_dialog),
                 ("project_folder", "Open Project Folder", lambda: show_in_file_manager(self.project.folder)),
                 ("output_folder", "Open Selected Output Folder", self.open_output_folder),
@@ -249,7 +262,7 @@ class MainWindow(QMainWindow):
         self.rows.addWidget(self.columns)
         self.rows.addWidget(bottom)
         self.rows.setStretchFactor(0, 1)
-        self.rows.setSizes([660, 200])
+        self.rows.setSizes([600, 260])
         self.setCentralWidget(self.rows)
 
         self.status_ai = QLabel()
@@ -271,21 +284,30 @@ class MainWindow(QMainWindow):
         self.controls.subject_edited.connect(self._subject_edited)
         self.live.toggled.connect(lambda on: self._settings_edited() if on else self._drop_preview(render=True))
         self.gallery.files_dropped.connect(self.import_files)
-        self.gallery.image_selected.connect(lambda _id: self.refresh_view())
+        self.gallery.image_selected.connect(lambda _id: self._photo_selected())
         self.gallery.image_selected.connect(lambda _id: self._update_counts())
         self.gallery.checks_changed.connect(self._update_counts)
         self.check_all.clicked.connect(lambda: self.gallery.check_all(True))
         self.check_none.clicked.connect(lambda: self.gallery.check_all(False))
-        self.view_group.buttonClicked.connect(lambda _b: self._render())
+        self.view_group.buttonClicked.connect(lambda _b: self._view_chosen())
         self.fit_button.clicked.connect(self.compare.fit)
         self.actual_button.clicked.connect(self.compare.actual_pixels)
         for combo in self.history.values():
-            combo.activated.connect(lambda _i: self._runs_picked())
+            combo.activated.connect(lambda _i: self._view_chosen(runs=True))
         self.artifact.activated.connect(lambda _i: self._render())
         self.controls.process_requested.connect(self.process_selected)
         self.controls.cancel_requested.connect(self.cancel_jobs)
         self.controls.configure_ai.connect(lambda: self.settings_dialog(1))
         self.controls.style_changed.connect(lambda _s: self.refresh_view())
+        self.controls.style_changed.connect(lambda _s: self._update_saving())
+        self.controls.method_buttons.idToggled.connect(lambda _id, _on: self._update_saving())
+        self.controls.three.toggled.connect(lambda _on: self._update_saving())
+        self.controls.saving_changed.connect(self._saving_edited)
+        self.controls.choose_target.connect(self.choose_targets)
+        self.controls.edit_mask.connect(self.edit_mask)
+        self.controls.subject_mode.activated.connect(lambda _i: self._subject_mode_chosen())
+        self.results.picked.connect(self.show_run)
+        self.results.action.connect(self._result_action)
         self.jobs.itemSelectionChanged.connect(self._job_row_selected)
 
     def _restore_window(self):
@@ -303,6 +325,20 @@ class MainWindow(QMainWindow):
 
     def confirm(self, title: str, text: str) -> bool:
         return QMessageBox.question(self, title, text) == QMessageBox.StandardButton.Yes
+
+    def ask_text(self, title: str, label: str, value: str, long: bool = False) -> str | None:
+        ask = QInputDialog.getMultiLineText if long else QInputDialog.getText
+        text, ok = ask(self, title, label, text=value)
+        return text if ok else None
+
+    def ask_targets(self, slots: list, chosen: dict) -> dict | None:
+        dialog = TargetDialog(self, slots, chosen)
+        return dialog.targets() if dialog.exec() else None
+
+    def ask_saving(self, text: str) -> tuple[str, bool] | None:
+        """('new' or 'replace', remember it for this session), or None to cancel."""
+        dialog = SaveChoiceDialog(self, text)
+        return (dialog.choice, dialog.remember.isChecked()) if dialog.exec() and dialog.choice else None
 
     def note(self, text: str) -> None:
         self.statusBar().showMessage(text, 8000)
@@ -384,6 +420,11 @@ class MainWindow(QMainWindow):
             if "stroke_size" not in saved_oil:   # saved before the brushstroke painter existed
                 project.data["ui_state"].pop("oil", None)
                 project.data["ui_state"].get("ai", {}).pop(styles.OIL, None)
+            drawing = project.data["ui_state"].get("stencil", {})
+            if drawing and "mode" not in drawing:   # saved before the subject finder existed
+                project.data["ui_state"]["stencil"] = {
+                    **default_stencil(), **{k: drawing[k] for k in ("width_mm", "background") if k in drawing}}
+                project.data["ui_state"].get("ai", {}).pop(styles.STENCIL, None)
             try:
                 self.controls.restore(project.data["ui_state"])
             except (KeyError, ValueError, TypeError) as exc:
@@ -426,6 +467,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{project.name} - Art Studio - {APP_NAME}" if project else f"Art Studio - {APP_NAME}")
         self.context_label.setText(f"{project.name}  /  Art Studio" if project else "Art Studio")
         self.project_label.setText(project.name if project else "No project open")
+        self._targets.clear()
+        self.controls.save_here.setChecked(bool(project and project.data.get("save_mode")))
+        self.controls.save_mode.setCurrentIndex(max(0, self.controls.save_mode.findData(self.save_mode())))
         self.gallery.clear()
         self.jobs.setRowCount(0)
         self._rows.clear()
@@ -501,6 +545,119 @@ class MainWindow(QMainWindow):
         self.controls.process_button.setEnabled(bool(self._ids_to_process()))
         self.controls.process_button.setText(f"Process {len(checked)} Ticked Photo{'' if len(checked) == 1 else 's'}"
                                              if checked else "Process This Photo")
+        self._update_saving()
+
+    # ---- how results are saved ------------------------------------------------------
+
+    def save_mode(self) -> str:
+        """new, replace or ask. The project's own choice comes before the one for all projects."""
+        mode = (self.project and self.project.data.get("save_mode")) or self.settings.save_mode
+        return mode if mode in ("new", "replace", "ask") else "new"
+
+    def _saving_edited(self):
+        mode = self.controls.save_mode.currentData()
+        self._session_saving = ""
+        try:
+            if self.project and self.controls.save_here.isChecked():
+                self.project.data["save_mode"] = mode
+                self.project.save()
+            else:
+                if self.project and self.project.data.pop("save_mode", None):
+                    self.project.save()
+                self.settings.save_mode = mode
+                self.settings.save()
+        except OSError as exc:
+            self.warn("Can't save", str(exc))
+        self._update_saving()
+
+    def _slots(self) -> list[tuple]:
+        """One (photo, style, method) for every result that Process would make."""
+        return [(image_id, self.controls.current_style(), method)
+                for image_id in self._ids_to_process() for method in self.controls.methods()]
+
+    def _slot_name(self, slot: tuple) -> str:
+        photo = self.project.image(slot[0])["original_name"]
+        return f"{photo}: {'AI' if slot[2] == styles.AI else 'Classical'}"
+
+    def _missing_targets(self, slots: list[tuple]) -> dict[tuple, str]:
+        """Why each slot can't replace anything yet. Empty if every target is valid."""
+        found = {slot: self.project.replacement_problem(*slot, self._targets.get(slot)) for slot in slots}
+        return {slot: problem for slot, problem in found.items() if problem}
+
+    def _update_saving(self):
+        """Say in the panel exactly what Process will do to the saved results."""
+        c = self.controls
+        slots = self._slots() if self.project else []
+        mode = self.save_mode()
+        if mode == "ask" and self._session_saving:
+            mode = self._session_saving
+        c.save_target.setVisible(mode == "replace" and bool(slots))
+        count = len({slot[0] for slot in slots})
+        photos = f"{count} photo{'' if count == 1 else 's'}"
+        if not slots:
+            text = ""
+        elif mode == "new":
+            text = f"{photos}: creates new results. All existing results are kept."
+        elif mode == "ask":
+            text = f"{photos}: you'll be asked whether to create or replace. Nothing is replaced without your choice."
+        elif self._three():
+            text = "Three strengths make three results, which can't replace one. Turn that off, or create new results."
+        else:
+            missing = self._missing_targets(slots)
+            if missing:
+                slot, problem = next(iter(missing.items()))
+                text = f"{len(missing)} of {len(slots)} not chosen yet. {self._slot_name(slot)}: {problem}"
+            elif len(slots) > 2:
+                text = f"{photos}: replaces the {len(slots)} results you chose. The previous versions are kept."
+            else:
+                runs = [self.project.runs[self._targets[slot]] for slot in slots]
+                text = "\n".join(f"Replaces {title(r)} ({'AI' if r.data['method'] == styles.AI else 'Classical'}, {when(r)}) of "
+                                 f"{self.project.image(r.data['source_image_id'])['original_name']}." for r in runs)
+                text += "\nThe previous version is kept and can be restored."
+        c.save_note.setText(text)
+        c.save_note.setVisible(bool(text))
+
+    def _three(self) -> bool:
+        return styles.AI in self.controls.methods() and self.controls.three.isChecked()
+
+    def choose_targets(self) -> bool:
+        slots = self._slots() if self.project else []
+        if not slots:
+            return False
+        rows = [(slot, self._slot_name(slot), self.project.runs_for(*slot, completed_only=True, state=CURRENT)) for slot in slots]
+        chosen = self.ask_targets(rows, self._targets)
+        if chosen is not None:
+            self._targets.update(chosen)
+        self._update_saving()
+        return chosen is not None
+
+    def _saving_plan(self, slots: list[tuple]) -> dict | None:
+        """slot -> the result to replace, an empty dict to create new results, or None to do nothing."""
+        mode = self.save_mode()
+        if mode == "ask":
+            if self._session_saving:
+                mode = self._session_saving
+            else:
+                answer = self.ask_saving(f"{len(slots)} new result{'' if len(slots) == 1 else 's'} will be made. Create new "
+                                         "results, or replace ones you choose? Replaced versions are kept and can be restored.")
+                if answer is None:
+                    return None
+                mode = answer[0]
+                self._session_saving = mode if answer[1] else ""
+        if mode == "new":
+            return {}
+        if self._three():
+            self.warn("Can't replace", "Three strengths make three results, and they can't all replace the same one. Turn off "
+                      "'Try three strengths', or choose 'Always create new'.")
+            return None
+        if self._missing_targets(slots) and not self.choose_targets():
+            return None
+        missing = self._missing_targets(slots)
+        if missing:
+            slot, problem = next(iter(missing.items()))
+            self.warn("Can't replace", f"{self._slot_name(slot)}: {problem} Nothing was started.")
+            return None
+        return {slot: self._targets[slot] for slot in slots}
 
     # ---- processing ----------------------------------------------------------------
 
@@ -529,25 +686,57 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             self.warn("Check the settings", str(exc))
             return 0
+        if style == styles.STENCIL and not self._subjects_ready(image_ids, batches[0][1]["subject"]):
+            return 0
         free = health.free_gb(self.project.folder)
         needed = 0.05 * len(image_ids) * len(batches) + 0.5
         if free is not None and free < needed and not self.confirm(
                 "Low disk space", f"Only {free} GB is free, and this batch may need about {needed:.1f} GB. Continue?"):
+            return 0
+        targets = self._saving_plan([(image_id, style, method) for image_id in image_ids for method in methods])
+        if targets is None:
             return 0
         guidance = self.controls.guidance.toPlainText()
         jobs = []
         try:
             for method, params in batches:
                 for image_id in image_ids:
-                    run = self.project.create_run(image_id, style, method, params, guidance)
+                    extra = {"preset": self.controls.preset_name()}
+                    if style == styles.STENCIL:
+                        params = {**params, "subject": self._subject_for(image_id, params["subject"])}
+                        if params["subject"] == stencil.MANUAL:      # a later correction must not change this run
+                            extra["mask"] = {"mask_id": self.project.image(image_id)["mask_id"]}
+                    run = self.project.create_run(image_id, style, method, params, guidance,
+                                                  replaces=targets.get((image_id, style, method)), **extra)
                     jobs.append(Job(self.project, run))
             self._remember_controls()
-        except OSError as exc:
+        except (OSError, ProjectError) as exc:
             self.warn("Can't save", f"The batch couldn't be fully prepared: {exc}")
         self._drop_preview(render=True)
         self.scheduler.submit(jobs)
         self.tabs.setCurrentWidget(self.jobs)
         return len(jobs)
+
+    def _subject_for(self, image_id: str, chosen: str) -> str:
+        """The photo on screen follows the panel. Other photos keep the choice made for them, such as a corrected mask."""
+        if image_id == self.gallery.current_id():
+            return chosen
+        return self.project.image(image_id).get("subject_mode") or (stencil.AUTO if chosen == stencil.MANUAL and
+                                                                    subject.available() else chosen)
+
+    def _subjects_ready(self, image_ids: list[str], chosen: str) -> bool:
+        kinds = {i: self._subject_for(i, chosen) for i in image_ids}
+        missing = next((k for k in kinds.values() if k in (stencil.AUTO, stencil.PERSON) and not subject.available(k)), None)
+        if missing:
+            self.warn("Subject finder not installed", f"'{SUBJECTS[missing]}' needs it. {subject.SETUP_HINT} "
+                      "Or choose Whole image, or paint a mask with See and Edit Mask.")
+            return False
+        without = [self.project.image(i)["original_name"] for i, k in kinds.items()
+                   if k == stencil.MANUAL and masks.load(self.project, i, masks.current_id(self.project, i, k)) is None]
+        if without:
+            self.warn("No mask yet", f"These photos have no mask of their own: {', '.join(without[:8])}. Choose See and Edit "
+                      "Mask for each, or another subject setting.")
+        return not without
 
     def cancel_jobs(self):
         count = self.scheduler.cancel_all()
@@ -579,11 +768,16 @@ class MainWindow(QMainWindow):
         self.jobs.item(row, 3).setToolTip(message)
 
         active = self.scheduler.active()
-        done = sum(1 for run_id in self._rows if self.project.runs[run_id].status in FINISHED)
+        done = sum(1 for run_id in self._rows if run_id not in self.project.runs or self.project.runs[run_id].status in FINISHED)
         self.status_jobs.setText(f"Jobs: {done}/{len(self._rows)}")
         self.controls.set_busy(bool(active))
         self._update_image_status(data["source_image_id"])
         if data["status"] in FINISHED:
+            slot = job.run.kind
+            if data["status"] == COMPLETED and data.get("replaces") and self._targets.get(slot) == data["replaces"]:
+                self._targets[slot] = job.run.id      # the version the user chose now lives on in this one
+            self._show_history()
+            self._update_saving()
             if data["status"] == FAILED:
                 self.log_view.appendPlainText(f"{self.jobs.item(row, 0).text()}: {data['error']}")
             if data["source_image_id"] == self.gallery.current_id() and data["style"] == self.controls.current_style():
@@ -592,7 +786,7 @@ class MainWindow(QMainWindow):
     def _update_image_status(self, image_id: str):
         runs = self.project.runs_for(image_id)
         busy = next((r for r in runs if r.status in ("queued", "running")), None)
-        done = sum(r.status == COMPLETED for r in runs)
+        done = sum(r.status == COMPLETED and r.state == CURRENT for r in runs)
         if busy:
             text = busy.data["stage"]
         elif runs and runs[0].status != COMPLETED:
@@ -605,23 +799,117 @@ class MainWindow(QMainWindow):
         items = self.jobs.selectedItems()
         if not items:
             return
-        run = self.project.runs[items[0].data(Qt.ItemDataRole.UserRole)]
-        self.gallery.select(run.data["source_image_id"])
-        self.controls.style_buttons.button(
-            self.controls.style_buttons.keys.index(run.data["style"])).setChecked(True)
-        combo = self.history[run.data["method"]]
-        index = combo.findData(run.id)
-        if index >= 0:
-            combo.setCurrentIndex(index)
-        self._runs_picked()
+        run = self.project.runs.get(items[0].data(Qt.ItemDataRole.UserRole))
+        if run is None:
+            self.details.setPlainText("This result was deleted.")
+            return
+        self.show_run(run)
         if run.status != COMPLETED:
             self.details.setPlainText(describe_run(run))
+
+    # ---- the list of saved results ---------------------------------------------------
+
+    def _show_history(self):
+        image_id = self.gallery.current_id()
+        self.results.show_runs(self.project.runs_for(image_id, completed_only=True) if self.project and image_id else [])
+
+    def show_run(self, run):
+        """Show one saved result, whatever its style, age or status."""
+        if run.id not in self.project.runs:
+            return
+        self.gallery.select(run.data["source_image_id"])
+        self.controls.style_buttons.button(self.controls.style_buttons.keys.index(run.data["style"])).setChecked(True)
+        self._drop_preview()
+        self._comparing = []
+        combo = self.history[run.data["method"]]
+        if run.status == COMPLETED and combo.findData(run.id) < 0:     # archived ones aren't listed there otherwise
+            combo.addItem(self._history_text(run), run.id)
+            combo.setEnabled(True)
+        if combo.findData(run.id) >= 0:
+            combo.setCurrentIndex(combo.findData(run.id))
+            self._focus = run.data["method"]
+        self._runs_picked()
+
+    def _result_action(self, name: str, runs: list):
+        if not self.project or not runs:
+            return
+        run = runs[0]
+        try:
+            if name == "compare":
+                self._drop_preview()
+                self._comparing = runs[:3]
+                self._render()
+            elif name == "reuse":
+                self.reuse_settings(run)
+            elif name == "target":
+                self._target_from_list(run)
+            elif name == "cut_safe":
+                self.make_cut_safe(run)
+            elif name == "rename":
+                text = self.ask_text("Name", "A name for this result. Leave it empty to remove the name.", run.data.get("name", ""))
+                if text is not None:
+                    self.project.annotate(run, name=text)
+            elif name == "notes":
+                text = self.ask_text("Notes", "Notes about this result:", run.data.get("notes", ""), long=True)
+                if text is not None:
+                    self.project.annotate(run, notes=text)
+            elif name in ("archive", "restore"):
+                for each in runs:
+                    self.project.set_state(each, ARCHIVED if name == "archive" else CURRENT)
+                self.note("Archived. Tick 'Show archived and superseded' to see it again." if name == "archive"
+                          else "Restored. It is a current result again.")
+            elif name == "delete":
+                self._delete(runs)
+            elif name == "details":
+                self.view_run_log(run)
+            elif name == "folder":
+                show_in_file_manager(run.primary_output() or run.folder)
+        except (OSError, ProjectError) as exc:
+            self.warn("That didn't work", str(exc))
+        if name in ("rename", "notes", "archive", "restore", "delete"):
+            self._update_image_status(self.gallery.current_id())
+            self.refresh_view()
+            self._update_saving()
+
+    def _delete(self, runs: list):
+        names = "\n".join(f"• {title(r)}, {when(r)}" for r in runs[:10])
+        if self.confirm("Delete for good?", f"{names}\n\nThe pictures, settings and notes of {'this result' if len(runs) == 1 else 'these results'} "
+                        "will be removed from the project. This can't be undone. Exported files and all other results stay."):
+            for run in runs:
+                self.project.delete_run(run)
+            self.note(f"Deleted {len(runs)} result{'' if len(runs) == 1 else 's'}.")
+
+    def _target_from_list(self, run):
+        """Choose a result in the list as the one to replace, and make the panel match it."""
+        self._targets[run.kind] = run.id
+        self.gallery.check_all(False)
+        self.show_run(run)
+        method = self.controls.method_buttons.button(self.controls.method_buttons.keys.index(run.data["method"]))
+        if method.isEnabled():
+            method.setChecked(True)
+        self.controls.save_mode.setCurrentIndex(self.controls.save_mode.findData("replace"))
+        self._saving_edited()
+
+    def make_cut_safe(self, run):
+        """A new cut-safe stencil from finished line art, using the cutting settings in the panel."""
+        now = self.controls.parameters(styles.CLASSICAL) if self.controls.current_style() == styles.STENCIL else {}
+        params = {k: v for k, v in stencil.upgrade(run.data["parameters"]).items()}
+        if now.get("cut_safety", "off") == "off":
+            now = {"cut_safety": "moderate", **stencil.CUT_LEVELS["moderate"]}
+        params.update({k: now[k] for k in ("cut_safety", "bridge_mm", "min_line_mm", "min_gap_mm", "min_island_mm", "cut_priority",
+                                           "bridge_strategy", "islands") if k in now})
+        made = self.project.create_run(run.data["source_image_id"], styles.STENCIL, styles.CLASSICAL, params,
+                                       run.data["user_guidance"], made_from=run.id)
+        self.scheduler.submit([Job(self.project, made)])
+        self.note("Making a cut-safe copy. The line art stays as it is.")
 
     # ---- viewing results -----------------------------------------------------------
 
     def refresh_view(self):
         """Refill the history lists for the current photo and style, showing the newest results."""
         self._drop_preview()
+        self._comparing, self._focus = [], ""
+        self._show_history()
         image_id = self.gallery.current_id()
         style = self.controls.current_style()
         if self.project and image_id:
@@ -630,28 +918,100 @@ class MainWindow(QMainWindow):
                 self.controls.subject.setText(subject)
         for method, combo in self.history.items():
             combo.clear()
-            runs = self.project.runs_for(image_id, style, method, completed_only=True) if self.project and image_id else []
+            runs = self.project.runs_for(image_id, style, method, completed_only=True, state=CURRENT) \
+                if self.project and image_id else []
             for number, run in enumerate(runs):
-                when = run.data["created_at"][:19].replace("T", " ")
-                kind = self._short_name(run)
-                combo.addItem(f"{when}  {kind}{' (latest)' if number == 0 else ''}", run.id)
+                combo.addItem(f"{self._history_text(run)}{' (latest)' if number == 0 else ''}", run.id)
             if not runs:
                 combo.addItem("None yet", None)
             combo.setEnabled(bool(runs))
         self._runs_picked()
 
     @staticmethod
-    def _short_name(run) -> str:
-        """A few words that tell similar results apart in the history lists."""
-        params = run.data["parameters"]
-        if "ai" in params:
-            lora = params["ai"].get("lora")
-            return f"change {params['ai']['denoise']:.2f}" + (f", {lora['name']} {lora['strength']:.2f}" if lora else "")
-        if run.data["style"] == styles.STENCIL:
-            return params["detail"]
-        if params.get("technique") == "strokes":
-            return f"brush {params['stroke_size']}, detail {params['detail']}"
-        return params.get("brush", "")
+    def _history_text(run) -> str:
+        return f"{run.version}  {run.data.get('name') or summary(run)}, {when(run)}"
+
+    def _view_chosen(self, runs: bool = False):
+        """A view button or a history list was used."""
+        self._comparing, self._focus = [], ""
+        self._runs_picked() if runs else self._render()
+
+    def _photo_selected(self):
+        """Each photo keeps its own choice of subject, so a corrected mask stays in use."""
+        image_id = self.gallery.current_id()
+        if self.project and image_id:
+            wanted = self.project.image(image_id).get("subject_mode")
+            if not wanted and self.controls.subject_mode.currentData() == stencil.MANUAL:
+                wanted = stencil.AUTO if subject.available() else stencil.WHOLE
+            if wanted:
+                self.live.blockSignals(True)
+                self.controls.choose_subject(wanted)
+                self.live.blockSignals(False)
+        self.refresh_view()
+
+    def _subject_mode_chosen(self):
+        if self.project and self.gallery.current_id():
+            self.project.image(self.gallery.current_id())["subject_mode"] = self.controls.subject_mode.currentData()
+
+    # ---- the subject mask ------------------------------------------------------------
+
+    def edit_mask(self):
+        image_id = self.gallery.current_id()
+        if not self.project or not image_id:
+            self.warn("No photo yet", "Add a photo first.")
+            return
+        project, info = self.project, self.project.image(image_id)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            rgb = imaging.load_rgb(project.source_path(image_id), masks.SIDE)
+            mask, kind, note = self._mask_to_edit(image_id, rgb)
+        except (imaging.ImageError, OSError) as exc:
+            self.warn("Can't open this photo", str(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+
+        def automatic(wanted):
+            if wanted == "empty":
+                return np.zeros(rgb.shape[:2], np.uint8)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                return self._fit_mask(masks.get(project, image_id, wanted, rgb)[0], rgb)
+            finally:
+                QApplication.restoreOverrideCursor()
+
+        kinds = {k: SUBJECTS[k].split(",")[0] for k in (stencil.AUTO, stencil.PERSON) if subject.available(k)} | {"empty": "Empty"}
+        dialog = MaskEditor(self, info["original_name"], rgb, mask, automatic, kinds, kind, note)
+        if self.run_dialog(dialog):
+            try:
+                masks.save(project, image_id, dialog.canvas.mask, stencil.MANUAL, based_on=kind)
+            except OSError as exc:
+                self.warn("Can't save the mask", str(exc))
+                return
+            self.controls.choose_subject(stencil.MANUAL)
+            self._subject_mode_chosen()
+            self.note("Mask saved. This photo uses it until you choose another subject setting.")
+            self._settings_edited()
+
+    def run_dialog(self, dialog) -> bool:
+        return bool(dialog.exec())
+
+    @staticmethod
+    def _fit_mask(mask, rgb):
+        height, width = rgb.shape[:2]
+        return mask if mask.shape == (height, width) else np.asarray(Image.fromarray(mask).resize((width, height)))
+
+    def _mask_to_edit(self, image_id: str, rgb):
+        """(mask, automatic kind it can be reset to, note) to begin with."""
+        chosen = self.controls.subject_mode.currentData()
+        kind = chosen if chosen in (stencil.AUTO, stencil.PERSON) else stencil.AUTO
+        saved = masks.load(self.project, image_id, masks.current_id(self.project, image_id, stencil.MANUAL))
+        if saved and chosen in (stencil.MANUAL, stencil.WHOLE):
+            return self._fit_mask(saved[0], rgb), kind, ""
+        try:
+            return self._fit_mask(masks.get(self.project, image_id, kind, rgb)[0], rgb), kind, ""
+        except ValueError as exc:
+            return np.zeros(rgb.shape[:2], np.uint8), "empty", str(exc)
 
     # ---- live preview --------------------------------------------------------------
 
@@ -667,7 +1027,7 @@ class MainWindow(QMainWindow):
     def _drop_preview(self, render: bool = False):
         self._preview_number += 1
         self._preview_timer.stop()
-        had, self._preview = self._preview, None
+        had, self._preview, self._preview_problem = self._preview or self._preview_problem, None, ""
         if render and had:
             self._render()
 
@@ -675,43 +1035,67 @@ class MainWindow(QMainWindow):
         if not self.project or not self.gallery.current_id():
             return
         number = self._preview_number
-        path = self.project.source_path(self.gallery.current_id())
+        project, image_id = self.project, self.gallery.current_id()
+        path = project.source_path(image_id)
         style = self.controls.current_style()
         params = self.controls.parameters(styles.CLASSICAL)
+        side = SOURCE_SIDE if style == styles.STENCIL else stencil.WORKING_SIDE
 
         def checkpoint():
             if number != self._preview_number:
                 raise JobCanceled
 
+        def show_drawing(rgb):
+            settings = stencil.StencilParams.from_saved(params)
+            mask = None
+            if settings.subject != stencil.WHOLE:
+                mask = masks.get(project, image_id, settings.subject, rgb)[0]
+            for quick in (True, False):
+                result = stencil.process(rgb, settings, checkpoint=checkpoint, mask=mask, vector=not quick,
+                                         side=QUICK_SIDE if quick else stencil.WORKING_SIDE)
+                drawn = result.line_art if result.cut_safe is None else result.cut_safe
+                checkpoint()
+                self.bridge.preview_ready.emit(number, imaging.gray_to_rgb(drawn), "", self._preview_label(result, quick))
+
         def work():
             try:
                 checkpoint()
-                if self._preview_source is None or self._preview_source[0] != path:
-                    self._preview_source = (path, imaging.load_rgb(path, stencil.WORKING_SIDE))
+                if self._preview_source is None or self._preview_source[0] != (path, side):
+                    self._preview_source = ((path, side), imaging.load_rgb(path, side))
                 rgb = self._preview_source[1]
                 if style == styles.STENCIL:
-                    result = stencil.process(rgb, stencil.StencilParams(**params), checkpoint=checkpoint)
-                    mask = result.line_art if result.cut_safe is None else result.cut_safe
-                    picture = mask[..., None].repeat(3, axis=2)
+                    show_drawing(rgb)
                 else:
                     picture, _ = oil.process(rgb, oil.OilParams(**params), checkpoint, side=900)
-                self.bridge.preview_ready.emit(number, picture, "")
+                    self.bridge.preview_ready.emit(number, picture, "", "Live preview (not saved)")
             except JobCanceled:
                 pass
             except (ValueError, RuntimeError, OSError, imaging.ImageError) as exc:
-                self.bridge.preview_ready.emit(number, None, str(exc))
+                self.bridge.preview_ready.emit(number, None, str(exc), "")
 
         self.statusBar().showMessage("Updating the preview…")
         self.preview_pool.start(_Task(work))
 
-    def _preview_ready(self, number: int, picture, error: str):
+    @staticmethod
+    def _preview_label(result, quick: bool) -> str:
+        if quick:
+            return "Quick preview (not saved, approximate)"
+        if result.cut_safe is None:
+            return "Live preview (not saved, not cut-safe)"
+        return f"Live preview (not saved). Cut check passed, {result.warnings['island_bridges_added']} bridges"
+
+    def _preview_ready(self, number: int, picture, error: str, label: str):
         if number != self._preview_number:
             return
         if picture is None:
             self.statusBar().showMessage(f"No preview: {error}", 8000)
+            self._preview, self._preview_problem = None, error
+            self._render()
             return
         self.statusBar().showMessage("Preview only. Press Process to keep it.", 8000)
         self._preview = self.compare.set_preview(picture)
+        self._preview_title, self._preview_problem = label, ""
+        self._comparing = []
         if self.view_buttons["original"].isChecked() or self.view_buttons["ai"].isChecked():
             self.view_buttons["latest"].setChecked(True)
         self._render()
@@ -721,6 +1105,8 @@ class MainWindow(QMainWindow):
         return self.project.runs.get(run_id) if self.project and run_id else None
 
     def _latest(self):
+        if self._focus and (focused := self._picked(self._focus)):
+            return focused
         runs = [r for r in map(self._picked, self.history) if r]
         return max(runs, key=lambda r: r.data["completed_at"] or "", default=None)
 
@@ -771,15 +1157,18 @@ class MainWindow(QMainWindow):
 
             def item(method, run):
                 if self._preview and method == styles.CLASSICAL:
-                    return "Live preview (not saved)", self._preview, ""
+                    return self._preview_title, self._preview, ""
+                if self._preview_problem and method == styles.CLASSICAL:
+                    return "No preview", None, self._preview_problem
                 text = ("No result yet. Choose settings on the right, then press Process."
                         if method == styles.CLASSICAL or self.ai.ready else self.ai.message)
-                return styles.RESULT_LABELS[style, method], self._artifact_path(run), text
+                name = f"Saved: {title(run)}" if run else styles.RESULT_LABELS[style, method]
+                return name, self._artifact_path(run), text
 
             view = next(k for k, b in self.view_buttons.items() if b.isChecked())
             latest = self._latest()
             method = latest.data["method"] if latest else self.controls.methods()[0]
-            if self._preview:
+            if self._preview or self._preview_problem:
                 method = styles.CLASSICAL
             layouts = {
                 "original": ([original], []),
@@ -790,6 +1179,10 @@ class MainWindow(QMainWindow):
                 "both": ([original, item(styles.CLASSICAL, classical), item(styles.AI, ai)], [classical, ai]),
             }
             items, runs = layouts[view]
+            if self._comparing:
+                view = "compare"
+                runs = [r for r in self._comparing if r.id in self.project.runs]
+                items = [(f"Saved: {title(r)}", str(r.primary_output() or "") or None, "Its picture is missing.") for r in runs]
             # A preview has no saved result behind it, so it can't be exported.
             self.shown_runs = [r for r in runs if r and not (self._preview and (
                 r.data["method"] == styles.CLASSICAL or view in ("latest", "divider")))]
@@ -808,13 +1201,21 @@ class MainWindow(QMainWindow):
         items = self.jobs.selectedItems()
         return self.project.runs.get(items[0].data(Qt.ItemDataRole.UserRole)) if items else None
 
-    def reuse_settings(self):
-        if self.shown_runs:
-            self.controls.restore_run(self.shown_runs[-1].data)
-            self.note("The settings of this result are back in the panel.")
+    def reuse_settings(self, run=None):
+        run = run or (self.shown_runs[-1] if self.shown_runs else None)
+        if not run:
+            return
+        self.gallery.select(run.data["source_image_id"])
+        self.controls.restore_run(run.data)
+        if run.data["style"] == styles.STENCIL:
+            info, mask = self.project.image(run.data["source_image_id"]), run.data.get("mask") or {}
+            info["subject_mode"] = self.controls.subject_mode.currentData()
+            if mask.get("kind") == stencil.MANUAL:       # the mask it was made with, even if it was corrected since
+                info["mask_id"] = mask["mask_id"]
+        self.note("The settings of this result are back in the panel.")
 
-    def view_run_log(self):
-        run = self._selected_job() or (self.shown_runs[-1] if self.shown_runs else None)
+    def view_run_log(self, run=None):
+        run = run or self._selected_job() or (self.shown_runs[-1] if self.shown_runs else None)
         if run:
             path = run.path("logs/process.log")
             text = path.read_text(encoding="utf-8") if path.is_file() else "No log was written."
@@ -842,11 +1243,11 @@ class MainWindow(QMainWindow):
         if scope == ExportDialog.SHOWN:
             return list(self.shown_runs)
         if scope == ExportDialog.ALL:
-            return [r for r in self.project.runs.values() if r.status == COMPLETED]
+            return [r for r in self.project.runs.values() if r.status == COMPLETED and r.state == CURRENT]
         found = []
         for image_id in self.gallery.checked_ids():
             for style, method in styles.RESULT_LABELS:
-                found += self.project.runs_for(image_id, style, method, completed_only=True)[:1]
+                found += self.project.runs_for(image_id, style, method, completed_only=True, state=CURRENT)[:1]
         return found
 
     def export(self, runs: list, target: Path, options: ExportOptions):
@@ -970,6 +1371,7 @@ class MainWindow(QMainWindow):
         self.runtime.stop()
         self.pool.waitForDone(10000)
         self.compare.wait()
+        self.results.pool.waitForDone()
         self.settings.window_geometry = self.saveGeometry().toBase64().data().decode()
         self.settings.splitters = {"columns": self.columns.saveState().toBase64().data().decode(),
                                    "rows": self.rows.saveState().toBase64().data().decode()}

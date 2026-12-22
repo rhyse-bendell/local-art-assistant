@@ -1,6 +1,10 @@
 """Projects on disk: immutable source copies, run records and their artifacts.
 
 run.json is the authority for a run; project.json lists images and run paths.
+
+Fields added in version 0.4 are optional, so older projects load as they are and nothing is migrated:
+  run.json      version, name, notes, state, state_changed_at, replaces, replacement_done, superseded_by, preset, mask
+  project.json  save_mode, version_counters, and mask_id / auto_masks on a photo
 """
 
 import logging
@@ -20,6 +24,8 @@ SCHEMA_VERSION = 1
 MAX_IMAGES = 100
 QUEUED, RUNNING, COMPLETED = "queued", "running", "completed"
 FAILED, CANCELED, INTERRUPTED = "failed", "canceled", "interrupted"
+# What the user has done with a finished result. Its files are the same in every state.
+CURRENT, ARCHIVED, SUPERSEDED = "current", "archived", "superseded"
 
 
 class ProjectError(Exception):
@@ -53,6 +59,19 @@ class Run:
         with self._lock:
             self.data.update(changes)
             atomic_write_json(self.folder / "run.json", self.data, durable)
+
+    @property
+    def state(self) -> str:
+        return self.data.get("state", CURRENT)
+
+    @property
+    def version(self) -> int:
+        """Counts up per photo, style and method. 0 until the run has finished."""
+        return self.data.get("version", 0)
+
+    @property
+    def kind(self) -> tuple[str, str, str]:
+        return self.data["source_image_id"], self.data["style"], self.data["method"]
 
     def path(self, relative: str) -> Path:
         return self.folder / relative
@@ -131,6 +150,9 @@ class Project:
         data.setdefault("import_errors", [])
         project = cls(folder, data)
         project._load_runs()
+        project._number_runs()
+        project._finish_replacements()
+        project._empty_trash()
         return project
 
     def _load_runs(self) -> None:
@@ -143,6 +165,109 @@ class Project:
                 self.runs[run.id] = run
             except (ValueError, KeyError, OSError) as exc:
                 log.warning("Skipping unreadable run record %s: %s", record, exc)
+
+    # ---- versions, replacing, archiving and deleting ---------------------------------
+
+    def _number_runs(self) -> None:
+        """Give results from before version 0.4 a version number, in memory only."""
+        done = sorted((r for r in self.runs.values() if r.status == COMPLETED), key=lambda r: r.data["created_at"])
+        for run in done:
+            if not run.version:
+                run.data["version"] = 1 + max((r.version for r in done if r.kind == run.kind), default=0)
+
+    def next_version(self, run: Run) -> int:
+        """A number no result of this photo, style and method has had, deleted ones included."""
+        with self._lock:
+            key = "/".join(run.kind)
+            used = max((r.version for r in self.runs.values() if r.kind == run.kind), default=0)
+            return 1 + max(used, self.data.get("version_counters", {}).get(key, 0))
+
+    def complete_run(self, run: Run, **changes) -> None:
+        """Record success. Saving this one file is what makes a replacement count: before it, nothing has changed;
+        after it, _finish_replacements() completes the rest, even if the app is closed in between."""
+        with self._lock:
+            run.update(status=COMPLETED, stage="Complete", completed_at=now_iso(), state=CURRENT,
+                       version=self.next_version(run), **changes)
+            try:
+                self._finish_replacement(run)
+            except OSError as exc:                  # the result is safe, and opening the project again finishes this
+                log.warning("The result replaced by %s could not be marked yet: %s", run.id, exc)
+
+    def _finish_replacements(self) -> None:
+        for run in list(self.runs.values()):
+            if run.status == COMPLETED:
+                try:
+                    self._finish_replacement(run)
+                except OSError as exc:
+                    log.warning("The result replaced by %s could not be marked: %s", run.id, exc)
+
+    def _finish_replacement(self, run: Run) -> None:
+        if not run.data.get("replaces") or run.data.get("replacement_done"):
+            return
+        old = self.runs.get(run.data["replaces"])
+        if old and old.kind == run.kind:
+            old.update(state=SUPERSEDED, state_changed_at=now_iso(), superseded_by=run.id)
+        run.update(replacement_done=True)
+
+    def replacement_problem(self, image_id: str, style: str, method: str, target_id: str | None) -> str:
+        """Why this result can't be replaced, or an empty string."""
+        target = self.runs.get(target_id or "")
+        if target is None:
+            return "Choose which result to replace."
+        if target.kind != (image_id, style, method):
+            return "The chosen result belongs to another photo or type."
+        if target.status != COMPLETED:
+            return "The chosen result isn't finished."
+        if target.state != CURRENT:
+            return f"The chosen result is already {target.state}. Restore it first, or choose another."
+        if any(r.data.get("replaces") == target_id for r in self.runs.values() if r.status in (QUEUED, RUNNING)):
+            return "The chosen result is already being replaced."
+        return ""
+
+    def annotate(self, run: Run, **changes) -> None:
+        """Change a result's name or notes. They live with the result, not in the pictures."""
+        assert set(changes) <= {"name", "notes"}
+        run.update(**{k: v.strip() for k, v in changes.items()})
+
+    def set_state(self, run: Run, state: str) -> None:
+        """Archive a result or bring it back. Only its label changes, so this can always be undone."""
+        if run.status != COMPLETED or state not in (CURRENT, ARCHIVED):
+            raise ProjectError("Only finished results can be archived or restored.")
+        self._refuse_if_needed(run)
+        run.update(state=state, state_changed_at=now_iso())
+
+    def _refuse_if_needed(self, run: Run) -> None:
+        if run.status in (QUEUED, RUNNING):
+            raise ProjectError("This result is still being made.")
+        if any(run.id in (r.data.get("replaces"), r.data.get("made_from")) for r in self.runs.values()
+               if r.status in (QUEUED, RUNNING)):
+            raise ProjectError("Work that uses this result is still running.")
+
+    def delete_run(self, run: Run) -> None:
+        """Remove a result's folder for good. Exported copies and other results aren't touched."""
+        with self._lock:
+            self._refuse_if_needed(run)
+            for other in self.runs.values():        # their numbers may so far only exist in memory
+                if other.kind == run.kind and other is not run and other.version:
+                    other.update()
+            counters = self.data.setdefault("version_counters", {})
+            key = "/".join(run.kind)
+            counters[key] = max(counters.get(key, 0), run.version)
+            trash = self.folder / ".deleting"
+            trash.mkdir(exist_ok=True)
+            try:                                    # one step, so a result is never half gone
+                run.folder.rename(trash / run.id)
+            except OSError as exc:
+                raise ProjectError(f"The result is in use by another program, so nothing was deleted ({exc}).") from exc
+            del self.runs[run.id]
+            self.data["runs"] = [r for r in self.data["runs"] if r != f"runs/{run.id}/run.json"]
+            self.save()
+        self._empty_trash()
+
+    def _empty_trash(self) -> None:
+        shutil.rmtree(self.folder / ".deleting", ignore_errors=True)
+
+    # ---- saving --------------------------------------------------------------------
 
     def save(self) -> None:
         with self._lock:
@@ -234,7 +359,10 @@ class Project:
     # ---- runs ----------------------------------------------------------------------
 
     def create_run(self, image_id: str, style: str, method: str, parameters: dict,
-                   user_guidance: str = "") -> Run:
+                   user_guidance: str = "", replaces: str | None = None, **extra) -> Run:
+        """`replaces` is the ID of the result that this one takes over from, once it has succeeded."""
+        if replaces and (problem := self.replacement_problem(image_id, style, method, replaces)):
+            raise ProjectError(problem)
         self.image(image_id)
         run_id = f"{utc_stamp()}_{image_id}_{method}_{style}_{new_id(4)}"
         folder = self.folder / "runs" / run_id
@@ -246,6 +374,7 @@ class Project:
             "user_guidance": user_guidance, "subject": self.image(image_id).get("description", ""),
             "effective_prompt": None, "parameters": dict(parameters),
             "backend": None, "artifacts": [], "primary_artifact": None, "warnings": {}, "error": None,
+            **({"replaces": replaces, "replacement_done": False} if replaces else {}), **extra,
         })
         run.update(durable=False)
         with self._lock:
@@ -254,14 +383,14 @@ class Project:
         return run
 
     def runs_for(self, image_id: str, style: str | None = None, method: str | None = None,
-                 completed_only: bool = False) -> list[Run]:
+                 completed_only: bool = False, state: str | None = None) -> list[Run]:
         """Newest first."""
         with self._lock:
             # Reversed, because sorting keeps the order of runs created in the same second.
             found = [r for r in reversed(self.runs.values()) if r.data["source_image_id"] == image_id
                      and (style is None or r.data["style"] == style)
                      and (method is None or r.data["method"] == method)
-                     and (not completed_only or r.status == COMPLETED)]
+                     and (not completed_only or r.status == COMPLETED) and (state is None or r.state == state)]
         return sorted(found, key=lambda r: r.data["created_at"], reverse=True)
 
 

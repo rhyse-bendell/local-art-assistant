@@ -55,7 +55,7 @@ def test_full_session_and_reopen(qtbot, settings, tmp_path):
     w.gallery.setCurrentRow(20)
     w.gallery.item(20).setCheckState(Qt.CheckState.Checked)
     w.controls.guidance.setPlainText("keep the whiskers")
-    w.controls.detail.setCurrentIndex(2)
+    w.controls.detail.setCurrentIndex(w.controls.detail.findData("detailed"))
     assert w.process_selected() == 1
     idle(qtbot, w)
     run = w.shown_runs[0]

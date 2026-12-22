@@ -138,7 +138,7 @@ class ExportDialog(QDialog):
         self.scopes = QButtonGroup(self)
         self._keys = [self.SHOWN, self.CHECKED, self.ALL]
         labels = ["The results shown now", f"Latest results of the {checked_count} ticked photos",
-                  "Every completed result in the project"]
+                  "Every current result in the project (archived ones are left out)"]
         for index, label in enumerate(labels):
             button = QRadioButton(label)
             self.scopes.addButton(button, index)
@@ -233,8 +233,18 @@ def describe_run(run) -> str:
     """Readable summary of a run, for the details tab."""
     d = run.data
     size = d.get("output_size") or {}
-    lines = [f"{styles.RESULT_LABELS[d['style'], d['method']]}: {d['status']}",
-             f"Made: {d['created_at'][:19].replace('T', ' ')}"]
+    lines = [f"{styles.RESULT_LABELS[d['style'], d['method']]}: {d['status']}"]
+    if run.version:
+        named = f", “{d['name']}”" if d.get("name") else ""
+        lines.append(f"Saved result, version {run.version}{named} ({run.state})")
+    lines.append(f"Made: {d['created_at'][:19].replace('T', ' ')}")
+    if d.get("notes"):
+        lines.append(f"Notes: {d['notes']}")
+    for key, text in (("replaces", "Replaced"), ("superseded_by", "Replaced by"), ("made_from", "Made from the line art of")):
+        if d.get(key) and (key != "replaces" or d.get("replacement_done")):
+            lines.append(f"{text}: {d[key]}")
+    if d.get("mask"):
+        lines.append(f"Subject mask: {d['mask'].get('kind') or 'manual'}, {d['mask'].get('mask_id')}")
     if d.get("error"):
         lines.append(f"Problem: {d['error']}")
     if size.get("width_mm"):
@@ -253,10 +263,15 @@ def describe_run(run) -> str:
                      f"{warnings['enclosed_islands_removed']} filled in")
         lines.append(f"Details too small to cut: {warnings['small_features_before_cleanup']} in the line art, "
                      f"{warnings['small_features']} left in the cut-safe version")
+        if warnings.get("loose_pieces_left"):
+            lines.append(f"PROBLEM: {warnings['loose_pieces_left']} loose pieces are left. Don't cut this one.")
+    elif d["style"] == styles.STENCIL and d["status"] == "completed":
+        lines.append("Not made for cutting. Choose Make Cut-Safe under Results for a version you can cut.")
     lines += [f"Note: {warnings[k]}" for k in ("empty", "mostly_black", "source_changed") if k in warnings]
     if d["method"] == styles.AI:
         if d["parameters"].get("ai", {}).get("from_strokes"):
-            lines.append("The AI started from the brushwork version (inputs/staged.png).")
+            lines.append(f"The AI started from the {'drawing' if d['style'] == styles.STENCIL else 'brushwork'} version "
+                         "(inputs/staged.png).")
         lines += ["", f"Prompt: {d.get('effective_prompt')}", f"Avoid: {d.get('negative_prompt')}",
                   f"Seed: {d.get('seed')}   Steps: {d.get('steps')}   Denoise: {d.get('denoise')}   CFG: {d.get('cfg')}",
                   f"Model: {d.get('checkpoint_name')}"]
