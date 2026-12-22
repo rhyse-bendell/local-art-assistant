@@ -4,7 +4,7 @@
 
 ## Version 0.3.0: Project Library, Training Studio and LoRAs, 22 December 2026
 
-**Everything passed that can be tested without an NVIDIA card. Training a real SDXL LoRA, and how good its pictures are, is not proven yet.** The suite now has 192 tests.
+**Everything passed that can be tested without an NVIDIA card. Training a real SDXL LoRA, and how good its pictures are, is not proven yet.** The suite now has 192 tests. All of them passed on Linux and on Windows Server 2025.
 
 What "tested" means in this table:
 
@@ -32,6 +32,8 @@ What "tested" means in this table:
 | M04 | Real training | **Partly** | Real engines: finished with a log, checkpoints and a LoRA. Not tried on a graphics card or with real SDXL |
 | M05 | Stop, continue, busy graphics card | **Partly** | Automated with the stand-in trainer. Not tried on a graphics card |
 | M06 | Chosen LoRA appears in Art Studio | Passed | Automated, and real engines |
+
+The trainer setup script also ran for real on Windows Server 2025, downloads included. The installed trainer started and accepted every option the app uses. That machine had no graphics card, so nothing was trained there, and the graphics card check was switched off.
 
 **Not tested:** training speed, memory use on any graphics card, how good a LoRA gets, the 8-bit optimizer while training, and training for hours.
 
