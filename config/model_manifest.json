@@ -46,7 +46,22 @@
       "version": "2.16.0",
       "license": "BSD-3-Clause",
       "license_url": "https://github.com/pytorch/pytorch/blob/v2.16.0/LICENSE",
-      "wheels": []
-    }
+      "wheels": [
+        {
+          "filename": "torch-2.16.0+cu132-cp312-cp312-win_amd64.whl",
+          "url": "https://download.pytorch.org/whl/cu132/torch-2.16.0%2Bcu132-cp312-cp312-win_amd64.whl",
+          "bytes": 569707858,
+          "sha256": "ef6e00db6d3577e5c32850276f3317aeeeb18a90bc6c7f150b9deb974c8e8bb7"
+        },
+        {
+          "filename": "torchvision-0.29.1+cu132-cp312-cp312-win_amd64.whl",
+          "url": "https://download.pytorch.org/whl/cu132/torchvision-0.29.1%2Bcu132-cp312-cp312-win_amd64.whl",
+          "bytes": 6589512,
+          "sha256": "05013c2718b25d6019f4a01fbcafca84553247e0591201aa24b1e11fdc63d0ad"
+        }
+      ],
+      "installed_gb": 6
+    },
+    "packages_bytes": 1848391051
   }
 }

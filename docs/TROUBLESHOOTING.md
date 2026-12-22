@@ -7,7 +7,7 @@ Run `scripts\Setup_Art_Lab.bat` again first. It repairs most problems and never 
 | Windows says it protected your PC | Choose **More info**, then **Run anyway**. The scripts aren't signed. |
 | Python 3.12 was not found | Let setup install it, or get 3.12 (64-bit) from python.org. Then run setup again. |
 | Another OpenCV package conflicts | Delete the `.venv` folder and run setup again. |
-| The window doesn't appear | Look in `runtime\logs`: `hub.log` for the Hub, `app.log` for Art Studio, `library.log` for the Library. |
+| The window doesn't appear | Look in `runtime\logs`: `hub.log` for the Hub, `app.log` for Art Studio, `library.log` for the Library, `training.log` for Training Studio. |
 | The Hub won't start | Use `scripts\Start_Art_Studio.bat` to open Art Studio without it. |
 | "Faerie Art Lab is already open" | Look for the Hub or Art Studio on the taskbar. |
 | A photo wasn't added | The message gives the reason. For HEIC photos from an iPhone, save them as JPG first. |
@@ -28,3 +28,18 @@ Run `scripts\Setup_Art_Lab.bat` again first. It repairs most problems and never 
 | The graphics card ran out of memory | Use 768 px, close games and browsers, or turn on **Low-memory mode**. |
 | Model download stops with code 22 or 403 | Open the address shown in a browser, download the file, put it in the folder shown, and run setup again. |
 | Unpacking fails | Move this folder to a short path such as `C:\FaerieArtLab`. |
+
+## Training and LoRAs
+
+| What you see | What to do |
+|---|---|
+| The trainer isn't installed | Close the app and run `scripts\Setup_Training_Studio.bat`. The other tabs work without it. |
+| The trainer can't find an NVIDIA graphics card | Update the NVIDIA driver, then run that setup again. |
+| Training ran out of graphics memory | Close games and browsers. Then choose 768 px under **Advanced**. |
+| Training failed for another reason | The message names the `train.log` with the details. |
+| "This ComfyUI was started outside Faerie Art Lab" | Close your own ComfyUI, so the app can start its own. Or set the LoRA to **None**. |
+| A LoRA says "not found" | It was removed from the Model Library. Choose another one, or **None**. |
+| The LoRA has little effect | Raise its strength, or choose a later step under **Evaluate**. |
+| Results copy the training photos | Lower the strength, or choose an earlier step. |
+
+To check the whole path, run `.venv\Scripts\python.exe -m training_studio.selftest` in this folder.

@@ -1,6 +1,6 @@
 [project]
 name = "faerie-art-lab"
-version = "0.2.0"
+version = "0.3.0"
 description = "Private, local photo-to-stencil and photo-to-painting desktop app"
 requires-python = ">=3.12,<3.13"
 

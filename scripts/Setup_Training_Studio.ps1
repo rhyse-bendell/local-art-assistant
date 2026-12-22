@@ -5,10 +5,12 @@
   Sorting, tagging, captions and datasets need none of this. Training needs an NVIDIA card, and the AI engine and SDXL
   model from Setup_Art_Lab. The trainer gets a Python environment of its own in runtime\trainer, so it can't disturb
   the app. Nothing is downloaded before you agree.
+.PARAMETER AllowNoGpu
+  For development only: install without an NVIDIA card. Training still needs one.
 .PARAMETER SkipTest
   Don't offer the short real training test at the end.
 #>
-param([switch]$SkipTest)
+param([switch]$SkipTest, [switch]$AllowNoGpu)
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments, [string]$Problem) {
@@ -30,9 +32,10 @@ try {
         Write-Host "The SDXL model isn't in $checkpoints yet. Double-click scripts\Setup_Art_Lab.bat to add it."; exit 1
     }
     $gpu = Get-NvidiaGpu
-    if (-not $gpu) {
+    if (-not $gpu -and -not $AllowNoGpu) {
         Write-Host 'No NVIDIA graphics card (or driver) was found. Training needs one. Everything else works without it.'; exit 1
     }
+    if (-not $gpu) { $gpu = New-Object PSObject -Property @{ Name = 'no NVIDIA card'; VramGB = 99; Driver = 'none'; Capability = 99 } }
     Write-Host "Found $($gpu.Name) with $($gpu.VramGB) GB, driver $($gpu.Driver)."
     if ($gpu.Capability -lt 7.5) {
         Write-Host 'This card is too old for the trainer. It needs a GTX 16 or RTX 20 series card, or newer.'; exit 1
@@ -52,10 +55,11 @@ try {
     Write-Host "             License: $($trainer.license), $($trainer.license_url)"
     Write-Host "PyTorch:     version $($torch.version) for NVIDIA cards, from download.pytorch.org"
     Write-Host "             License: $($torch.license), $($torch.license_url)"
-    Write-Host '             It includes NVIDIA CUDA libraries, under the NVIDIA CUDA Toolkit license.'
+    Write-Host '             It uses NVIDIA CUDA and cuDNN libraries from pypi.org, under NVIDIA licenses:'
     Write-Host '             https://docs.nvidia.com/cuda/eula/index.html'
-    Write-Host '             About 60 smaller packages from pypi.org, listed in config\trainer-requirements-lock.txt'
-    Write-Host "Download:    about $([math]::Round($wheelBytes / 1e9 + 0.4, 1)) GB, $($trainer.pytorch.installed_gb) GB once installed"
+    Write-Host '             https://docs.nvidia.com/deeplearning/cudnn/latest/eula.html'
+    Write-Host '             The other packages come from pypi.org too, and are listed in config\trainer-requirements-lock.txt'
+    Write-Host "Download:    about $([math]::Round(($wheelBytes + $trainer.packages_bytes) / 1e9, 1)) GB, $($trainer.pytorch.installed_gb) GB once installed"
     Write-Host "Into:        $target"
     Write-Host "Free space:  $(Get-FreeGB $RepoRoot) GB. Each training run needs 1 to 3 GB more."
     Write-Host 'Your photos are never sent anywhere. The trainer works without internet once it is installed.'

@@ -12,8 +12,13 @@ Faerie Art Lab opens at the Hub. Choose a project there, then choose what to do 
 ## Working on a project
 
 1. Pick the project from the list at the top.
-2. Choose **Open Art Studio**. The Hub steps aside while Art Studio is open.
-3. When you're done, choose **Return to Hub** at the top left of Art Studio. Closing the Art Studio window does the same.
+2. Choose what to open. The Hub steps aside while it's open.
+   - **Art Studio** makes stencils and paintings.
+   - **Project Library** shows all photos and results.
+   - **Training Studio** prepares photos and trains LoRAs.
+3. When you're done, choose **Return to Hub** at the top left. Closing the window does the same.
+
+The last two have [their own guide](STUDIOS_USER_GUIDE.md).
 
 If work is still running, Art Studio asks before stopping it. Finished results are always kept.
 
@@ -36,6 +41,6 @@ Choose **Manage** to:
 
 ## Good to know
 
-- Art Studio holds up to 100 photos per project.
+- Art Studio holds up to 100 photos per project. The Project Library has no limit.
 - The AI engine starts and stops with Art Studio, so AI work needs a moment to warm up each time you open it.
-- Training Studio, Project Library and Dreamscape Studio aren't built yet.
+- Dreamscape Studio is only an idea so far.

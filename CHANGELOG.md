@@ -1,5 +1,15 @@
 # Changes
 
+## 0.3.0, 22 December 2026: Project Library, Training Studio and LoRAs
+
+- **Project Library:** browse all photos and results, see how each was made, and list folders of photos without copying them.
+- **Training Studio:** tag and caption photos, make numbered dataset versions, train SDXL LoRAs on this PC, compare the results and keep the best one.
+- **Art Studio:** choose a LoRA and its strength under AI. With None, everything works as before.
+- **Optional trainer:** `scripts\Setup_Training_Studio.bat` installs it separately. Nothing else needs it.
+- **Fixed:** the app could close by itself while starting, if a Windows accessibility tool was running.
+
+New: `shared/`, `project_library/`, `training_studio/`. Projects gain a `library` folder, and `training` and `models` folders when used. `project.json` and old results aren't changed.
+
 ## 0.2.0, 22 December 2026: the Central Hub
 
 - The app opens at the Hub. Choose or create a project there, then open Art Studio for it.

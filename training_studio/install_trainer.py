@@ -63,7 +63,7 @@ def main(archive: str, python: str) -> int:
         unpack(Path(archive), home / "sd-scripts", about["sha256"])
         copy_word_lists(engine.main, home / "tokenizers")
         atomic_write_json(home / "installed.json", {
-            "python": os.path.relpath(os.path.abspath(python), home), "scripts": "sd-scripts",
+            "python": os.path.abspath(python), "scripts": "sd-scripts",
             "tokenizers": "tokenizers", "version": about["version"], "commit": about["commit"]})
         found = SdScripts().inspect_environment()
         print(found.message, found.gpu)

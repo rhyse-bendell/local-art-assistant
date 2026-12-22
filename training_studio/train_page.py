@@ -26,7 +26,7 @@ def duration(seconds: float) -> str:
     minutes = round(seconds / 60)
     if minutes < 1:
         return "less than a minute"
-    return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60} min"
+    return f"about {minutes} min" if minutes < 60 else f"about {minutes // 60} h {minutes % 60} min"
 
 
 class TrainPage(QWidget):
@@ -364,7 +364,7 @@ class TrainPage(QWidget):
             text += ". Loading the model, preparing photos and drawing the first test pictures takes a few minutes."
         else:
             text += f", step {now.step} of {now.steps}"
-            text += f", about {duration(now.seconds_left)} left" if now.seconds_left else ""
+            text += f", {duration(now.seconds_left)} left" if now.seconds_left else ""
             text += f"\nAverage loss {now.loss:.3f}" if now.loss is not None else ""
             text += f", {now.vram_gb:.1f} GB of graphics memory" if now.vram_gb else ""
         self.state.setText(text + (f"\n{now.message}" if now.message else ""))

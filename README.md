@@ -13,36 +13,40 @@ A private Windows 11 desktop app that turns photos into Cricut-ready stencils an
 
 1. Put this folder somewhere with a short path, such as `C:\FaerieArtLab`. Avoid OneDrive folders.
 2. Double-click `scripts\Start_Art_Lab.bat`. The first time, it offers to run setup.
-3. After that, the same file starts the app at the Hub, where you choose a project and open Art Studio.
+3. After that, the same file starts the app at the Hub, where you choose a project and what to do with it.
 
 Setup asks separately before downloading anything for the AI styles. See [docs/SETUP.md](docs/SETUP.md).
 
 ## Guides
 
 - [Using the Hub](docs/HUB_USER_GUIDE.md)
+- [Project Library, Training Studio and LoRAs](docs/STUDIOS_USER_GUIDE.md)
 - [Art Studio guide](docs/USER_GUIDE.md), including the first Cricut test
 - [Setup](docs/SETUP.md)
 - [Privacy](docs/PRIVACY.md)
 - [Troubleshooting](docs/TROUBLESHOOTING.md)
-- [Test report, A01 to A20](docs/TEST_REPORT.md)
+- [Test report](docs/TEST_REPORT.md)
 - [Technical decisions](docs/DECISIONS.md) and [how the Hub is built](docs/HUB_ARCHITECTURE.md)
-- [Changes](CHANGELOG.md) and [moving to version 0.2](docs/MIGRATION.md)
+- [Changes](CHANGELOG.md) and [moving from version 0.1](docs/MIGRATION.md)
 
 ## What works today
 
-**Working:** the Hub, projects, import, both classical styles, batches, cancel, history, comparison, export, reopening offline.
+**Working:** the Hub, projects, import, both classical styles, batches, cancel, history, comparison, export, the Project Library, tags, captions and datasets. All of it works offline.
 
 **Working, still being tuned:** the two AI styles. SDXL runs on a Windows PC with an NVIDIA card, but its pictures can stray from the photo.
 
-**Planned:** Project Library, then Training Studio for datasets and LoRAs.
+**Built, but not yet tried with a real graphics card:** training LoRAs, and using them with SDXL. The [test report](docs/TEST_REPORT.md) says exactly what was tested.
 
-**Not included:** LoRA loading or training, ControlNet, brush editing, HEIC photos, and a packaged `.exe`.
+**Not included:** automatic tagging or captions, training for models other than SDXL, ControlNet, brush editing, HEIC photos, and a packaged `.exe`.
 
 ## For developers
 
 ```text
 hub             the Central Hub (starts workspaces, never edits artwork)
 app             Art Studio
+project_library the Project Library
+training_studio datasets, training, comparison and the Model Library
+shared          the project catalog, photo grid and window code that both use
 app/core        projects, settings, job queues, export, health
 app/pipelines   stencil, SVG tracing, brushstroke painter (no GUI or network code)
 app/backends    ComfyUI client and process control
@@ -53,4 +57,4 @@ scripts         setup, start, validate, model download, tests
 
 `scripts\Run_Tests.bat` runs the tests without a GPU or internet. `scripts\Run_Tests.bat --ai` runs the real AI tests. To add a style, write a pipeline or workflow, register it in `app/styles.py`, and handle it in `app/core/jobs.py`.
 
-The code is under the [MIT license](LICENSE). ComfyUI (GPL-3.0) and the SDXL model (CreativeML Open RAIL++-M) are separate downloads with their own licenses and aren't part of this repository.
+The code is under the [MIT license](LICENSE). ComfyUI (GPL-3.0), the SDXL model (CreativeML Open RAIL++-M) and the trainer, sd-scripts (Apache-2.0), are separate downloads with their own licenses and aren't part of this repository.
