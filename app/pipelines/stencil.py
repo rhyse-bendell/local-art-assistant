@@ -134,7 +134,10 @@ def _widen_thin_openings(ink: np.ndarray, min_px: float, shortest: float) -> np.
     depth = cv2.distanceTransform(core, cv2.DIST_L2, 3)
     ridge = np.where((depth > 0) & (depth >= cv2.dilate(depth, disc(3)) - 0.5), 255, 0).astype(np.uint8)
     wide = cv2.dilate(ridge, disc(min_px))
-    return cv2.bitwise_or(solid, cv2.morphologyEx(wide, cv2.MORPH_OPEN, disc(min_px)))
+    joined = cv2.bitwise_or(solid, cv2.morphologyEx(wide, cv2.MORPH_OPEN, disc(min_px)))
+    # A line about as thin as allowed is widened in some places only. Rounding evens that out; straight lines keep their width.
+    even = drawing.rounded(joined, min_px * 0.45)
+    return cv2.bitwise_or(even, padded(cv2.MORPH_OPEN, joined, disc(min_px * 2.5), 0))
 
 
 def _nearest(island: np.ndarray, attached: np.ndarray):

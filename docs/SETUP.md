@@ -6,8 +6,8 @@
 |---|---|---|
 | Computer | 64-bit Windows 11 | The same |
 | Graphics | Anything | NVIDIA. 12 GB of memory is comfortable, 8 GB may work at 768 px |
-| Free disk space | 2 GB, plus your projects | About 20 GB |
-| Downloads | About 200 MB | About 9 GB |
+| Free disk space | 3 GB, plus your projects | About 20 GB |
+| Downloads | About 550 MB | About 9 GB |
 | Internet | During setup only | During setup only |
 
 ## Install
@@ -15,7 +15,7 @@
 Double-click `scripts\Start_Art_Lab.bat`. The first time, it shows everything it will install, with sizes, sources and licenses, and asks **one question**:
 
 - **Y** installs all of it and accepts the licenses.
-- **B** installs only the basics, without AI.
+- **B** installs only the basics: the app and the subject finder.
 - **N** cancels. Nothing is downloaded.
 
 After that it runs on its own, tests the result and opens the app. If an optional part fails, it tells you and waits for a key.
@@ -29,14 +29,26 @@ Setup will:
 1. Check Windows, disk space and your graphics card.
 2. Find Python 3.12. If it's missing, it offers to install it with winget, or shows the official address.
 3. Create `.venv` in this folder and install the packages listed in `requirements-lock.txt`. Each one is checked against a known hash.
-4. Ask about the AI styles.
-5. Test both classical styles on sample photos and save the result in `runtime\health.json`.
+4. Download the subject finder for stencils into `runtime\models\subject`.
+5. Install the optional parts you agreed to.
+6. Test the classical styles and the subject finder on sample photos and save the result in `runtime\health.json`.
 
 To choose where projects are saved, use the app's Settings, or run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -ProjectsRoot "D:\Art"
 ```
+
+## The subject finder
+
+Two small models find the subject of a photo. They run on any processor and are part of the basics:
+
+| Download | Size | From | License |
+|---|---|---|---|
+| IS-Net general use | 179 MB | github.com/danielgatis/rembg | [Apache-2.0](https://github.com/xuebinqin/DIS) |
+| U²-Net human segmentation | 176 MB | github.com/danielgatis/rembg | [Apache-2.0](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE) |
+
+Without them, you can still use the whole picture or paint a mask yourself.
 
 ## The AI styles
 
@@ -47,7 +59,7 @@ These come with **Y** if you have an NVIDIA card with at least 8 GB of memory:
 | ComfyUI 0.49.0 portable | 2.0 GB | github.com/Comfy-Org/ComfyUI | GPL-3.0 |
 | `sd_xl_base_1.0.safetensors` | 6.94 GB | huggingface.co/stabilityai | [CreativeML Open RAIL++-M](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md) |
 
-- Interrupted downloads continue where they stopped. Files are only used if their checksum matches.
+- Setup reconnects when a download breaks off, and continues where it stopped. Files are only used if their checksum matches.
 - Cards older than the GTX 16 series get ComfyUI's CUDA 12.6 build automatically.
 - Unpacking uses 7-Zip's small standalone program, version 26.05 (LGPL-2.1-or-later). Nothing is installed for it.
 - Setup never changes your NVIDIA driver. If the engine won't start, update the driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx).

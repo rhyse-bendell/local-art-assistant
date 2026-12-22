@@ -11,8 +11,11 @@ Run `scripts\Setup_Art_Lab.bat` again first. It repairs most problems and never 
 | The Hub won't start | Use `scripts\Start_Art_Studio.bat` to open Art Studio without it. |
 | "Faerie Art Lab is already open" | Look for the Hub or Art Studio on the taskbar. |
 | A photo wasn't added | The message gives the reason. For HEIC photos from an iPhone, save them as JPG first. |
-| The stencil is mostly black | Use **Join with bridges**, less detail, or a photo with a lighter background. |
-| Tiny pieces tear when cutting | Raise **Smallest detail**, make the stencil wider, or choose **Simplified**. |
+| The subject finder isn't installed | Close the app and run `scripts\Setup_Art_Lab.bat`. Until then, use **Whole image** or paint a mask. |
+| Part of the subject is missing, or background is included | Choose **See and Edit Mask** and paint it in or out. See-through things such as wings are often missed. |
+| The stencil is mostly black | Lower **Shadows**, move **Black and white** to the left, or use **Join with bridges**. |
+| A result is gone from the list | Tick **Show archived and superseded** under **Results**. |
+| Tiny pieces tear when cutting | Raise **Smallest detail**, make the stencil wider, set **Cut safety** to Strong, or use the preset for small stencils. |
 | Wrong size in Design Space | See the size check in the [user guide](USER_GUIDE.md#check-it-in-cricut-design-space). |
 | "This project is already open" | Close the other window. If the app crashed, just try again. |
 | A result says **Interrupted** | The app closed before it finished. Process the photo again. |

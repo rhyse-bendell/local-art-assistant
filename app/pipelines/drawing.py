@@ -66,7 +66,7 @@ def _tidy(ink: np.ndarray, min_area: float) -> np.ndarray:
     return 255 - drop_specks(255 - drop_specks(ink, min_area), min_area)
 
 
-def _round(ink: np.ndarray, sigma: float) -> np.ndarray:
+def rounded(ink: np.ndarray, sigma: float) -> np.ndarray:
     """Blur and threshold: rounds off jagged outlines."""
     return ink if sigma < 0.3 else np.where(cv2.GaussianBlur(ink, (0, 0), sigma) > 127, 255, 0).astype(np.uint8)
 
@@ -79,7 +79,7 @@ def refine_mask(mask: np.ndarray, grow_px: float, smooth_px: float) -> np.ndarra
     mask = np.where(mask > 127, 255, 0).astype(np.uint8)
     if abs(grow_px) >= 0.5:
         mask = padded(cv2.MORPH_DILATE if grow_px > 0 else cv2.MORPH_ERODE, mask, disc(2 * abs(grow_px)), 0)
-    return _round(mask, smooth_px)
+    return rounded(mask, smooth_px)
 
 
 def compose(rgb: np.ndarray, mask: np.ndarray | None, p, side: int = WORKING_SIDE) -> Composition:
@@ -353,9 +353,9 @@ def _finish_shapes(ink: np.ndarray, c: Composition, p) -> np.ndarray:
     if p.look == "clean":
         return ink
     if p.look == "storybook":
-        return _round(ink, 5 * c.scale)
+        return rounded(ink, 5 * c.scale)
     if p.look == "bold":
-        return _round(padded(cv2.MORPH_CLOSE, ink, disc(27 * c.scale), 0), 7 * c.scale)
+        return rounded(padded(cv2.MORPH_CLOSE, ink, disc(27 * c.scale), 0), 7 * c.scale)
     faceted = np.zeros_like(ink)                          # woodcut: straight knife cuts
     contours, _ = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     cuts = [q for q in (cv2.approxPolyDP(k, 4.5 * c.scale, True) for k in contours) if len(q) >= 3]
@@ -382,7 +382,7 @@ def silhouette(c: Composition, p, steps: dict) -> np.ndarray:
     light = _lightness(smooth, c, p)
     ink = _subject_shape(c, p, light)
     sigma = DETAIL[p.detail][0] * c.scale
-    ink = _round(ink, sigma * (0.5 + p.simplification / 25))
+    ink = rounded(ink, sigma * (0.5 + p.simplification / 25))
     ink = _tidy(ink, smallest(c, p) * 3)
     if p.interior_detail:
         # Large light areas open up first, then the most important lines inside.
@@ -390,7 +390,7 @@ def silhouette(c: Composition, p, steps: dict) -> np.ndarray:
         inner = cv2.erode(ink, disc(max(p.outer_mm * c.px_per_mm, 3) * 2), borderType=cv2.BORDER_CONSTANT, borderValue=0)
         calm = cv2.GaussianBlur(light, (0, 0), sigma * 2.5)
         open_ = np.where((calm > 255 - 130 * amount + p.balance) & (inner > 0), 255, 0).astype(np.uint8)
-        open_ = drop_specks(_round(open_, sigma * 2), smallest(c, p) * 12)
+        open_ = drop_specks(rounded(open_, sigma * 2), smallest(c, p) * 12)
         paths, _, _ = _inner_lines(c, p, smooth, amount * 0.6, 200 * c.scale)
         cuts = draw_strokes(ink.shape, paths, _line_widths(c, p)[0], p, c.scale, character="even")
         ink = cv2.subtract(ink, cv2.bitwise_or(open_, cv2.bitwise_and(cuts, inner)))
@@ -408,7 +408,7 @@ def detailed(c: Composition, p, steps: dict) -> np.ndarray:
     calm = cv2.GaussianBlur(light, (0, 0), sigma * (0.6 + p.simplification / 40))
     lower = (50 - p.shadows) * 2.6                        # fewer shadows: only the darkest parts stay black
     dark = _dark(calm + lower, c, p) if p.shadows else np.zeros(light.shape, np.uint8)
-    dark = _tidy(_round(dark, sigma * (0.5 + p.simplification / 60)), least)
+    dark = _tidy(rounded(dark, sigma * (0.5 + p.simplification / 60)), least)
     steps["shadows"] = dark
     ink = _finish_shapes(dark, c, p)
     if p.look == "woodcut":
@@ -452,7 +452,7 @@ def line_art(c: Composition, p, steps: dict) -> np.ndarray:
         light = _lightness(smooth, c, p)
         sigma = DETAIL[p.detail][0] * c.scale
         dark = _dark(cv2.GaussianBlur(light, (0, 0), sigma) + (100 - shadows) * 1.7, c, p)
-        dark = _tidy(_round(dark, sigma), smallest(c, p) * 2)
+        dark = _tidy(rounded(dark, sigma), smallest(c, p) * 2)
         ink = cv2.bitwise_or(ink, _hatching(light, dark, c, p) if p.look == "woodcut" else _finish_shapes(dark, c, p))
     if c.mask is not None and p.background_treatment != "keep":
         outer = draw_strokes(ink.shape, _outline(c.mask), outline, p, c.scale, closed=True)

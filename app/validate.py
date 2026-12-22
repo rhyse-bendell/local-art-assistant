@@ -82,6 +82,15 @@ def _oil():
     return "repeatable, visibly changed"
 
 
+def _subject():
+    from .core.imaging import load_rgb
+    from .pipelines import stencil, subject
+    photo = load_rgb(paths.FIXTURES_DIR / "cat.png")
+    mask = subject.find(photo, subject.PERSON if subject.available(subject.PERSON) else subject.AUTO)
+    stencil.process(photo, stencil.StencilParams(subject=subject.AUTO), mask=mask)
+    return f"the subject covers {(mask > 127).mean():.0%} of the test photo"
+
+
 def _workflows():
     from .backends.comfy_client import build_workflow
     for preset in styles.AI_PRESETS.values():
@@ -94,9 +103,12 @@ def _ai_run(runtime, style: str, folder: Path):
     from .core.jobs import Job, default_parameters
     from .core.projects import COMPLETED, Project
     from .core.scheduler import RunScheduler
+    from .pipelines import subject
     project = Project.create(f"AI check {style}", folder)
     image_id = project.import_paths([paths.FIXTURES_DIR / "cat.png"]).added[0]
     params = default_parameters(style, styles.AI)
+    if style == styles.STENCIL and subject.available():
+        params["subject"] = subject.AUTO
     params["ai"].update(max_side=768, steps=12, seed=20261221)
     run = project.create_run(image_id, style, styles.AI, params, "")
     scheduler = RunScheduler(runtime, lambda job: None)
@@ -158,6 +170,11 @@ def main(argv=None) -> int:
     if report.check("Desktop window library", _gui) & report.check("Oil paint filter", _oil_available):
         report.check("Classical stencil", _stencil)
         report.check("Oil paint effect", _oil)
+        from .pipelines import subject
+        if subject.available():
+            report.check("Subject finder", _subject)
+        else:
+            report.add("Subject finder", SKIP, "not installed; Setup_Art_Lab.bat adds it")
         from .core import health
         hardware = health.collect(settings)
     report.check("AI workflow templates", _workflows)

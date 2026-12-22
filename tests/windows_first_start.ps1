@@ -46,6 +46,7 @@ Assert ($text -match '7-Zip''s unpacker' -and $text -match 'trains LoRAs' -and $
 Assert (Test-Path "$Folder\runtime\comfyui\ComfyUI_windows_portable\python_embeded\python.exe") 'ComfyUI was unpacked'
 Assert (Test-Path "$Folder\runtime\models\installed_model.json") 'the model was recorded'
 Assert (Test-Path "$Folder\runtime\trainer\installed.json") 'the trainer was installed'
+Assert ((Get-ChildItem "$Folder\runtime\models\subject\*.onnx").Count -eq 2 -and $text -match 'IS-Net') 'the subject finder was listed and installed'
 Assert ($text -match 'an optional part is not') 'the failed AI test was reported'
 
 $app = $null

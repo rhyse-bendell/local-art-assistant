@@ -1,5 +1,21 @@
 # Changes
 
+## 0.4.0, 22 December 2026: better stencils, and results you can manage
+
+**After updating, run `scripts\Setup_Art_Lab.bat` once.** It adds the subject finder, about 350 MB, and asks first.
+
+- **The subject is found on your PC** and the background is left out. You can correct the mask by hand, and it's kept with the project.
+- **Three kinds of output:** silhouette, detailed stencil and line art, each drawn in its own way, with eight presets.
+- **New settings**, with sizes in millimeters: shadows, inside detail, line thickness and style, bridges, narrowest opening and more. The panel only shows settings that have an effect.
+- **Line art stays line art.** It can be turned into a cut-safe stencil afterwards, as a separate result.
+- **AI stencils** start from the drawing and may only change the subject.
+- **Results tab:** names, notes, versions, compare, reuse, archive, restore and delete.
+- **Saving:** always create new, replace a result you choose, or ask every time. A replaced result is kept and can be restored.
+- **Setup** continues by itself when a download breaks off.
+- **Fixed:** opening another project while one was open could cause an error in the window.
+
+Older projects open unchanged. Their settings load as whole-image stencils, which will look better than before but not identical.
+
 ## 0.3.1, 22 December 2026
 
 - The first start asks one question. One screen lists every download with its size, source and license, and setup then runs on its own until the app opens.

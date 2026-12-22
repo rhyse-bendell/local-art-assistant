@@ -2,7 +2,7 @@
 .SYNOPSIS
   Sets up Faerie Art Lab. Safe to run again at any time.
 .DESCRIPTION
-  Installs the desktop app and the classical (no AI) styles into .venv inside this folder.
+  Installs the desktop app and the classical (no AI) styles into .venv inside this folder, and the subject finder.
   With a suitable NVIDIA card it also offers the AI engine, the AI model and the LoRA trainer.
   Everything is listed on one screen with sizes and licenses, and there is one question. Nothing is downloaded before it.
 .PARAMETER ProjectsRoot
@@ -73,9 +73,19 @@ function Get-ModelFolder([string]$Comfy) {
     return ''
 }
 
+function Get-MissingFinder {
+    # The two models that find the subject of a photo. They run on any computer.
+    $missing = @()
+    foreach ($name in 'auto', 'person') {
+        $model = $Manifest.subject_models.$name
+        if (-not (Test-Hash (Join-Path $RuntimeDir "models/subject/$($model.filename)") $model.sha256)) { $missing += $model }
+    }
+    return , $missing
+}
+
 function Get-Plan($Gpu) {
     # Finds out what is missing and what this computer can use. Changes nothing.
-    $plan = @{ Python = $false; App = $false; Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; AI = $false; Trainer = $false; Notes = @() }
+    $plan = @{ Python = $false; App = $false; Finder = (Get-MissingFinder); Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; AI = $false; Trainer = $false; Notes = @() }
     $plan.App = -not (Get-VenvPython)
     $plan.Python = $plan.App -and -not (Find-Python312)
     if ($SkipAI) { return $plan }
@@ -133,13 +143,14 @@ function Confirm-Plan($Plan, $Gpu) {
     # The only question of the whole setup. Returns all, basic or none.
     $optional = $Plan.Engine -or $Plan.Model -or $Plan.Trainer
     foreach ($note in $Plan.Notes) { Write-Host $note -ForegroundColor Yellow }
-    if (-not ($Plan.Python -or $Plan.App -or $optional)) {
+    if (-not ($Plan.Python -or $Plan.App -or $Plan.Finder.Count -or $optional)) {
         Write-Host 'Everything is already installed. Checking and repairing it.'
         return 'all'
     }
     Write-Stage 'What will be installed'
     if ($Plan.Python) { Write-Part 'Python 3.12, for your user account' 0.03 'https://www.python.org, through winget' 'PSF-2.0' 'https://docs.python.org/3/license.html' }
     if ($Plan.App) { Write-Part 'Faerie Art Lab: stencils and paintings, no AI' 0.2 'https://pypi.org' 'Open source' 'packages are listed in requirements-lock.txt' }
+    foreach ($model in $Plan.Finder) { Write-Part "$($model.title), for stencils" ($model.bytes / 1e9) $model.url $model.license $model.license_url }
     if ($optional) {
         Write-Host ''
         Write-Host '  Optional, for your NVIDIA card:'
@@ -168,7 +179,7 @@ function Confirm-Plan($Plan, $Gpu) {
         return 'none'
     }
     Write-Host '  Y = install everything above and accept the licenses'
-    Write-Host '  B = only the basics, without AI'
+    Write-Host '  B = only the basics, without the parts for the NVIDIA card'
     Write-Host '  N = cancel'
     $answer = Read-Host 'Your choice [Y/B/N]'
     if ($answer -match '^\s*(y|yes)\s*$') { return 'all' }
@@ -266,6 +277,13 @@ try {
     if ($LASTEXITCODE -ne 0) { exit 1 }
 
     $problems = @()
+    if ($plan.Finder.Count) {
+        Write-Stage 'Subject finder for stencils'
+        try {
+            foreach ($model in $plan.Finder) { Get-VerifiedFile $model.url (Join-Path $RuntimeDir "models/subject/$($model.filename)") $model.sha256 }
+        }
+        catch { $problems += "Subject finder: $($_.Exception.Message)" }
+    }
     $aiReady = $false
     if ($plan.AI) {
         Write-Stage 'AI styles'

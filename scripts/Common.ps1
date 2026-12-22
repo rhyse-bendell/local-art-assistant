@@ -76,8 +76,14 @@ function Get-VerifiedFile([string]$Url, [string]$Destination, [string]$Sha256) {
     $curl = Get-Command 'curl.exe', 'curl' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $curl) { throw "curl.exe wasn't found. Download $Url in your browser and save it as $Destination" }
     if (Test-Path -LiteralPath $part) { Write-Host 'Continuing an earlier download.' }
-    & $curl.Source '--location' '--fail' '--proto' '=https' '--proto-redir' '=https' '--retry' '3' '--continue-at' '-' '--output' $part $Url
-    $code = $LASTEXITCODE
+    foreach ($try in 1..5) {
+        & $curl.Source '--location' '--fail' '--proto' '=https' '--proto-redir' '=https' '--retry' '3' '--speed-limit' '1000' '--speed-time' '60' '--continue-at' '-' '--output' $part $Url
+        $code = $LASTEXITCODE
+        # 22: the server refused, which trying again doesn't change. Otherwise the connection was lost, so go on from there.
+        if ($code -in 0, 22 -or $try -eq 5) { break }
+        Write-Host 'The connection was lost. Continuing in a few seconds...'
+        Start-Sleep -Seconds (3 * $try)
+    }
     Write-Host 'Checking the downloaded file...'
     if (Test-Hash $part $Sha256) {
         Move-Item -LiteralPath $part -Destination $Destination -Force

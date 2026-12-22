@@ -18,6 +18,11 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - Each SVG is drawn back to pixels and compared with the mask. It must match at 98% or more and contain no islands, or the run fails.
 - One SVG unit is 1 mm. Each opening is one path.
 
+- The old stencil only knew how dark each pixel was. Now a mask of the subject guides every step, and lines are kept if they are long, clear and not part of a busy texture such as leaves.
+- The subject finder uses IS-Net and U²-Net through OpenCV, so Art Studio needs no PyTorch. In a comparison on test photos, smaller models lost arms, and BiRefNet was three times slower for a similar mask.
+- Line art never goes through the cut-safe steps. Turning it into a stencil makes a new result.
+- A mask file never changes. A correction adds a new file, and each result records which one it used.
+
 ## Paintings
 
 - The first version used OpenCV's oil filter, which turns shapes into blobs. It was replaced on 2026-12-22 by a painter that lays three layers of strokes, large to small, following the shapes in the photo. The old filters remain under Advanced.
@@ -27,6 +32,9 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 ## Jobs and data
 
 - One CPU worker and one AI worker. A slow AI job never delays classical work.
+- A replacement counts from the moment the new result's `run.json` says it is complete. That is one atomic write. Marking the old result as superseded follows, and is finished at the next start if the app was closed in between.
+- Results are superseded or archived with a label, not moved, so restoring can't lose a file. Deleting moves the folder away in one step first, so a result is never half gone.
+- The new fields in `run.json` and `project.json` are optional, so version 0.3 projects need no migration.
 - `run.json` is the authority for a result. `project.json` lists photos and runs. Both are written to a temporary file, then swapped in.
 - Opening a project marks unfinished runs as interrupted, so a lock file stops two windows from opening the same project.
 
@@ -39,5 +47,6 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - ComfyUI is pinned to 0.49.0, the newest release that had portable Windows downloads on 2026-12-21. Newer 0.49.x tags had none.
 - `--windows-standalone-build` is not passed, because it opens a browser and turns on ComfyUI's asset database.
 - The app stops only a ComfyUI that it started. After a crash it recognises its own server by the output folder it was given.
-- AI stencils skip edge detection. The AI picture is already line art, and edge detection would double every line.
+- AI stencils start from the app's own drawing (65%) mixed with the photo's tones (35%). A mask keeps the AI from drawing outside the subject.
+- The AI's stencil picture is only turned into pure black and white. Looking for edges in it again would double every line.
 - Any model file can be chosen, but only SDXL Base 1.0 is supported.

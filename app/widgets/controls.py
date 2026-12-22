@@ -204,7 +204,7 @@ class ControlsPanel(QWidget):
         self.subject.textEdited.connect(self.subject_edited)
         layout.addWidget(self.subject_label)
         layout.addWidget(self.subject)
-        self.guidance_label = QLabel(wordWrap=True)
+        self.guidance_label = QLabel("Guidance for the AI", wordWrap=True)
         self.guidance = QPlainTextEdit()
         self.guidance.setPlaceholderText("Optional, for example: bold black silhouettes; keep the dog's markings")
         self.guidance.setMaximumHeight(80)
@@ -233,7 +233,7 @@ class ControlsPanel(QWidget):
         self.save_mode.setToolTip("Always create new: every result is kept.\n"
                                   "Replace active result: the new one takes over; the previous version is kept.\n"
                                   "Ask every time: choose when you press Process.")
-        self.save_here = QCheckBox("Only for this project")
+        self.save_here = QCheckBox("This project only")
         self.save_target = QPushButton("Choose What to Replace…")
         self.save_note = QLabel(wordWrap=True)
         self.save_mode.activated.connect(lambda _i: self.saving_changed.emit())
@@ -242,10 +242,10 @@ class ControlsPanel(QWidget):
         row = QHBoxLayout()
         row.addWidget(QLabel("Saving"))
         row.addWidget(self.save_mode, 1)
+        row.addWidget(self.save_here)
         outer = QVBoxLayout(self)   # saving and the action buttons stay visible below the scrolling settings
         outer.addWidget(scroll, 1)
         outer.addLayout(row)
-        outer.addWidget(self.save_here)
         outer.addWidget(self.save_target)
         outer.addWidget(self.save_note)
         outer.addWidget(self.process_button)
@@ -482,9 +482,8 @@ class ControlsPanel(QWidget):
         self.oil_adv.setVisible(painting and advanced)
         self.ai_adv.setVisible(ai and advanced)
         self.negative.setPlaceholderText(styles.ai_words(self.current_style(), self.mode.currentData() if stencil else "")[1])
-        self.guidance_label.setText(
-            "Guidance for the AI" if ai else
-            "Guidance (saved as a note; Classical doesn't use it)")
+        self.guidance_label.setVisible(ai)
+        self.guidance.setVisible(ai)
         # Wide enough that the scroll bar never covers the controls.
         self._scroll.setMinimumWidth(self._body.minimumSizeHint().width()
                                      + self._scroll.verticalScrollBar().sizeHint().width())
