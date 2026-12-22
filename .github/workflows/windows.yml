@@ -40,9 +40,7 @@ jobs:
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows_hub_walkthrough.ps1 -Screenshots walkthrough
-          $code = $LASTEXITCODE
-          Get-Content runtime\logs\*.log
-          exit $code
+          exit $LASTEXITCODE
       - name: Start Art Studio without the Hub
         shell: powershell
         run: |

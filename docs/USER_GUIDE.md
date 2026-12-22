@@ -1,8 +1,10 @@
-# User guide
+# Art Studio guide
+
+Art Studio opens from the [Hub](HUB_USER_GUIDE.md). Choose **Return to Hub** when you're done.
 
 ## Make your first stencil
 
-1. Choose **New**, name the project, and choose **Create**.
+1. In the Hub, choose **New**, name the project, choose **Create**, then **Open Art Studio**.
 2. Drop photos onto the list on the left (JPG, PNG or WEBP, up to 100 per project). The app copies them and never changes your originals.
 3. Tick the photos to process. With none ticked, the app processes the photo on screen.
 4. On the right, choose **Cricut Stencil / Line Art** and set **Finished width**.

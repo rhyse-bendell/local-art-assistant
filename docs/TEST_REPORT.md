@@ -2,7 +2,39 @@
 
 **17 of 20 acceptance tests passed. The three that need real AI output (A17, A18, A19) were not run**, because no NVIDIA card or SDXL model was available.
 
-## Update, 22 December 2026
+## Version 0.2.0: the Hub, 22 December 2026
+
+**All 12 Hub acceptance tests passed on Windows Server 2025, without a graphics card or AI.** The suite now has 147 tests: the 116 from before, unchanged, and 31 new ones.
+
+"Real" means the shipped Hub or Art Studio ran as its own process. In the automated tests, a script presses Art Studio's buttons and answers its message boxes. In the walkthrough, Windows' accessibility interface presses the buttons in the real windows, starting from `Start_Art_Lab.bat`.
+
+| ID | Test | Result | Evidence |
+|---|---|---|---|
+| H01 | Normal launch shows the Hub | Passed | Real process, and the walkthrough |
+| H02 | First run without projects | Passed | Hub window test |
+| H03 | New project | Passed | Registry test: the editor's own code opens it |
+| H04 | Register an old project | Passed | Every file's contents and time are unchanged, using a project made by the version before the Hub |
+| H05 | Open Faerie and make a stencil | Passed | Real process, and the walkthrough |
+| H06 | Return to Hub, project released | Passed | Real process, and the walkthrough |
+| H07 | Switch to Ironwood | Passed | Real process, and the walkthrough |
+| H08 | Restart, and a missing folder | Passed | Restart: walkthrough. Missing folder: window test |
+| H09 | Leave while work is running | Passed | Real process: No keeps working, Yes cancels and keeps finished results |
+| H10 | Art Studio stops unexpectedly | Passed | Real process, and a forced stop in the walkthrough |
+| H11 | No AI, offline | Passed | Windows had no AI. Offline: the Hub tests on Linux with the network removed |
+| H12 | Nothing else broke | Passed | All 116 earlier tests, and `python -m app <folder>` as a real process |
+
+**Not tested:** a real Windows 11 PC, high-DPI screens, more than one monitor, keyboard-only use, very slow or network drives, and returning to the Hub while a real AI job runs. The AI and Cricut limits below still apply.
+
+### Check it yourself
+
+1. Start with `scripts\Start_Art_Lab.bat`. The Hub should appear.
+2. Add your existing projects and compare their photo and result counts.
+3. Open one in Art Studio. Check your old results, make a stencil and a painting, and export one.
+4. Choose **Return to Hub**, switch to another project and open Art Studio. Only that project's work should show.
+5. Return, close the Hub and start again. The second project should still be selected.
+6. Start an AI job and choose **Return to Hub**. Try both answers.
+
+## Update for version 0.1.0, 22 December 2026
 
 - SDXL has now made a painting through the app on a Windows PC with an NVIDIA card. The connection worked, but the picture had lost the subject of the photo. The AI defaults were changed in response, **and the new ones have not been tried with SDXL yet**.
 - The painting filter was replaced by the brushstroke painter, with new tests for every slider, every look, the live preview, photo descriptions and the three-strength comparison.

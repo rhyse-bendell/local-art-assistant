@@ -2,6 +2,8 @@
 
 Faerie Art Lab opens at the Hub. Choose a project there, then choose what to do with it.
 
+![The Hub with a project selected](images/hub.png)
+
 ## Your first time
 
 - **You already have Art Studio projects:** choose **Add the Projects Found**. If one isn't found, choose **Open Existing** and pick its folder. Your photos and results aren't moved or changed.
