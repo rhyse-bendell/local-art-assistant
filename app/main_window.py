@@ -1,11 +1,12 @@
 """The main window: ties the project, the job queues and the widgets together."""
 
 import logging
+import random
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QLockFile, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QComboBox, QFileDialog, QHBoxLayout,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
@@ -14,10 +15,12 @@ from . import APP_NAME, styles
 from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
-from .core.jobs import Job, check_parameters
+from .core import imaging
+from .core.jobs import MAX_SEED, Job, JobCanceled, check_parameters
 from .core.projects import COMPLETED, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
+from .pipelines import oil, stencil
 from .widgets.controls import ControlsPanel
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
@@ -39,6 +42,7 @@ class _Bridge(QObject):
     import_done = Signal(object, object)
     export_done = Signal(int, str, str)
     health_ready = Signal(str)
+    preview_ready = Signal(int, object, str)
 
 
 class _Task(QRunnable):
@@ -66,6 +70,13 @@ class MainWindow(QMainWindow):
         self.bridge = _Bridge()
         self.scheduler = RunScheduler(self.runtime, self.bridge.job_changed.emit)
         self.pool = QThreadPool(self)
+        self.preview_pool = QThreadPool(self)
+        self.preview_pool.setMaxThreadCount(1)
+        self._preview_number = 0       # the newest request; older ones give up
+        self._preview = None           # name of the preview on screen
+        self._preview_source = None    # (photo path, pixels), so dragging a slider doesn't reload the photo
+        self._preview_timer = QTimer(self, interval=200, singleShot=True)
+        self._preview_timer.timeout.connect(self._start_preview)
         self._importing = False
         self._checking_ai = False
         self._rows: dict[str, int] = {}
@@ -141,6 +152,9 @@ class MainWindow(QMainWindow):
             row.addWidget(button)
         self.view_buttons["latest"].setChecked(True)
         row.addStretch(1)
+        self.live = QCheckBox("Live preview", checked=True)
+        self.live.setToolTip("Shows Classical changes as you move the sliders. Press Process to keep a result.")
+        row.addWidget(self.live)
         self.fit_button = QPushButton("Fit")
         self.actual_button = QPushButton("1:1")
         for button in (self.fit_button, self.actual_button):
@@ -168,7 +182,6 @@ class MainWindow(QMainWindow):
 
         # Right: controls
         self.controls = ControlsPanel(self.settings.units)
-        self.controls.setMinimumWidth(320)
 
         self.columns = QSplitter(Qt.Orientation.Horizontal)
         for widget in (left, centre, self.controls):
@@ -234,6 +247,10 @@ class MainWindow(QMainWindow):
         self.bridge.import_done.connect(self._import_done)
         self.bridge.export_done.connect(self._export_done)
         self.bridge.health_ready.connect(self._health_ready)
+        self.bridge.preview_ready.connect(self._preview_ready)
+        self.controls.look_changed.connect(self._settings_edited)
+        self.controls.subject_edited.connect(self._subject_edited)
+        self.live.toggled.connect(lambda on: self._settings_edited() if on else self._drop_preview(render=True))
         self.gallery.files_dropped.connect(self.import_files)
         self.gallery.image_selected.connect(lambda _id: self.refresh_view())
         self.gallery.image_selected.connect(lambda _id: self._update_counts())
@@ -343,6 +360,10 @@ class MainWindow(QMainWindow):
         logging.getLogger("app").addHandler(self._file_log)
         self.settings.remember_project(project.folder)
         if project.data["ui_state"]:
+            saved_oil = project.data["ui_state"].get("oil", {})
+            if "stroke_size" not in saved_oil:   # saved before the brushstroke painter existed
+                project.data["ui_state"].pop("oil", None)
+                project.data["ui_state"].get("ai", {}).pop(styles.OIL, None)
             try:
                 self.controls.restore(project.data["ui_state"])
             except (KeyError, ValueError, TypeError) as exc:
@@ -472,28 +493,36 @@ class MainWindow(QMainWindow):
             self.warn("No photos yet", "Add a photo first.")
             return 0
         style, methods = self.controls.current_style(), self.controls.methods()
-        params = {m: self.controls.parameters(m) for m in methods}
+        batches = []
+        for method in methods:
+            params = self.controls.parameters(method)
+            strengths = self.controls.ai_strengths() if method == styles.AI else (None,)
+            if len(strengths) > 1 and params["ai"]["seed"] is None:
+                params["ai"]["seed"] = random.randrange(MAX_SEED)  # shared, so only the strength differs
+            batches += [(method, params if s is None else {**params, "ai": {**params["ai"], "denoise": s}})
+                        for s in strengths]
         try:
-            for method in methods:
-                check_parameters(style, method, params[method])
+            for method, params in batches:
+                check_parameters(style, method, params)
         except ValueError as exc:
             self.warn("Check the settings", str(exc))
             return 0
         free = health.free_gb(self.project.folder)
-        needed = 0.05 * len(image_ids) * len(methods) + 0.5
+        needed = 0.05 * len(image_ids) * len(batches) + 0.5
         if free is not None and free < needed and not self.confirm(
                 "Low disk space", f"Only {free} GB is free, and this batch may need about {needed:.1f} GB. Continue?"):
             return 0
         guidance = self.controls.guidance.toPlainText()
         jobs = []
         try:
-            for method in methods:
+            for method, params in batches:
                 for image_id in image_ids:
-                    run = self.project.create_run(image_id, style, method, params[method], guidance)
+                    run = self.project.create_run(image_id, style, method, params, guidance)
                     jobs.append(Job(self.project, run))
             self._remember_controls()
         except OSError as exc:
             self.warn("Can't save", f"The batch couldn't be fully prepared: {exc}")
+        self._drop_preview(render=True)
         self.scheduler.submit(jobs)
         self.tabs.setCurrentWidget(self.jobs)
         return len(jobs)
@@ -570,19 +599,99 @@ class MainWindow(QMainWindow):
 
     def refresh_view(self):
         """Refill the history lists for the current photo and style, showing the newest results."""
+        self._drop_preview()
         image_id = self.gallery.current_id()
         style = self.controls.current_style()
+        if self.project and image_id:
+            subject = self.project.image(image_id).get("description", "")
+            if self.controls.subject.text() != subject:
+                self.controls.subject.setText(subject)
         for method, combo in self.history.items():
             combo.clear()
             runs = self.project.runs_for(image_id, style, method, completed_only=True) if self.project and image_id else []
             for number, run in enumerate(runs):
                 when = run.data["created_at"][:19].replace("T", " ")
-                kind = run.data["parameters"].get("detail") or run.data["parameters"].get("brush") or ""
+                kind = self._short_name(run)
                 combo.addItem(f"{when}  {kind}{' (latest)' if number == 0 else ''}", run.id)
             if not runs:
                 combo.addItem("None yet", None)
             combo.setEnabled(bool(runs))
         self._runs_picked()
+
+    @staticmethod
+    def _short_name(run) -> str:
+        """A few words that tell similar results apart in the history lists."""
+        params = run.data["parameters"]
+        if "ai" in params:
+            return f"change {params['ai']['denoise']:.2f}"
+        if run.data["style"] == styles.STENCIL:
+            return params["detail"]
+        if params.get("technique") == "strokes":
+            return f"brush {params['stroke_size']}, detail {params['detail']}"
+        return params.get("brush", "")
+
+    # ---- live preview --------------------------------------------------------------
+
+    def _subject_edited(self, text: str):
+        if self.project and self.gallery.current_id():
+            self.project.image(self.gallery.current_id())["description"] = text.strip()
+
+    def _settings_edited(self):
+        if self.live.isChecked() and self.project and self.gallery.current_id():
+            self._preview_number += 1     # tells a preview that is still painting to stop
+            self._preview_timer.start()
+
+    def _drop_preview(self, render: bool = False):
+        self._preview_number += 1
+        self._preview_timer.stop()
+        had, self._preview = self._preview, None
+        if render and had:
+            self._render()
+
+    def _start_preview(self):
+        if not self.project or not self.gallery.current_id():
+            return
+        number = self._preview_number
+        path = self.project.source_path(self.gallery.current_id())
+        style = self.controls.current_style()
+        params = self.controls.parameters(styles.CLASSICAL)
+
+        def checkpoint():
+            if number != self._preview_number:
+                raise JobCanceled
+
+        def work():
+            try:
+                checkpoint()
+                if self._preview_source is None or self._preview_source[0] != path:
+                    self._preview_source = (path, imaging.load_rgb(path, stencil.WORKING_SIDE))
+                rgb = self._preview_source[1]
+                if style == styles.STENCIL:
+                    result = stencil.process(rgb, stencil.StencilParams(**params), checkpoint=checkpoint)
+                    mask = result.line_art if result.cut_safe is None else result.cut_safe
+                    picture = mask[..., None].repeat(3, axis=2)
+                else:
+                    picture, _ = oil.process(rgb, oil.OilParams(**params), checkpoint, side=900)
+                self.bridge.preview_ready.emit(number, picture, "")
+            except JobCanceled:
+                pass
+            except (ValueError, RuntimeError, OSError, imaging.ImageError) as exc:
+                self.bridge.preview_ready.emit(number, None, str(exc))
+
+        self.statusBar().showMessage("Updating the preview…")
+        self.preview_pool.start(_Task(work))
+
+    def _preview_ready(self, number: int, picture, error: str):
+        if number != self._preview_number:
+            return
+        if picture is None:
+            self.statusBar().showMessage(f"No preview: {error}", 8000)
+            return
+        self.statusBar().showMessage("Preview only. Press Process to keep it.", 8000)
+        self._preview = self.compare.set_preview(picture)
+        if self.view_buttons["original"].isChecked() or self.view_buttons["ai"].isChecked():
+            self.view_buttons["latest"].setChecked(True)
+        self._render()
 
     def _picked(self, method: str):
         run_id = self.history[method].currentData()
@@ -638,6 +747,8 @@ class MainWindow(QMainWindow):
             classical, ai = self._picked(styles.CLASSICAL), self._picked(styles.AI)
 
             def item(method, run):
+                if self._preview and method == styles.CLASSICAL:
+                    return "Live preview (not saved)", self._preview, ""
                 text = ("No result yet. Choose settings on the right, then press Process."
                         if method == styles.CLASSICAL or self.ai.ready else self.ai.message)
                 return styles.RESULT_LABELS[style, method], self._artifact_path(run), text
@@ -645,6 +756,8 @@ class MainWindow(QMainWindow):
             view = next(k for k, b in self.view_buttons.items() if b.isChecked())
             latest = self._latest()
             method = latest.data["method"] if latest else self.controls.methods()[0]
+            if self._preview:
+                method = styles.CLASSICAL
             layouts = {
                 "original": ([original], []),
                 "latest": ([original, item(method, latest)], [latest]),
@@ -654,7 +767,9 @@ class MainWindow(QMainWindow):
                 "both": ([original, item(styles.CLASSICAL, classical), item(styles.AI, ai)], [classical, ai]),
             }
             items, runs = layouts[view]
-            self.shown_runs = [r for r in runs if r]
+            # A preview has no saved result behind it, so it can't be exported.
+            self.shown_runs = [r for r in runs if r and not (self._preview and (
+                r.data["method"] == styles.CLASSICAL or view in ("latest", "divider")))]
             self.compare.show_items(items, divider=view == "divider")
             info = self.project.image(image_id)
             self.details.setPlainText("\n\n".join(describe_run(r) for r in self.shown_runs) or
@@ -826,6 +941,8 @@ class MainWindow(QMainWindow):
         self.setEnabled(False)
         self.statusBar().showMessage("Closing…")
         QApplication.processEvents()
+        self._drop_preview()
+        self.preview_pool.waitForDone(10000)
         self.scheduler.shutdown()
         self.runtime.stop()
         self.pool.waitForDone(10000)

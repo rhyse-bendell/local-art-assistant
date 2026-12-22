@@ -14,7 +14,7 @@ import numpy as np
 from .. import paths, styles
 from ..backends.comfy_client import ComfyError, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
-from ..pipelines import oil, stencil
+from ..pipelines import oil, painter, stencil
 from . import imaging
 from .metadata import atomic_write_bytes, atomic_write_json, read_json, sha256_file
 from .projects import Project, Run
@@ -34,12 +34,16 @@ class AIParams:
     seed: int | None = None        # None: choose at random, then record it
     max_side: int = 1024
     negative: str = ""             # empty: the style's preset
+    cfg: float = 7.0               # how strictly to follow the prompt
+    from_strokes: bool = False     # paintings: start from the brushstroke version, not the bare photo
 
     def __post_init__(self):
         if not 0.05 <= self.denoise <= 1:
             raise ValueError("Denoise must be between 0.05 and 1.")
         if not 1 <= self.steps <= 100:
             raise ValueError("Steps must be between 1 and 100.")
+        if not 1 <= self.cfg <= 20:
+            raise ValueError("Prompt strength must be between 1 and 20.")
         if self.max_side not in (768, 1024):
             raise ValueError("The AI size must be 768 or 1024.")
 
@@ -67,12 +71,15 @@ class Job:
             raise JobCanceled
 
 
+def default_ai(style: str) -> dict:
+    preset = styles.AI_PRESETS[style]
+    return dataclasses.asdict(AIParams(**{k: preset[k] for k in ("denoise", "cfg", "from_strokes")}))
+
+
 def default_parameters(style: str, method: str) -> dict:
     params = dataclasses.asdict(stencil.StencilParams() if style == styles.STENCIL else oil.OilParams())
     if method == styles.AI:
-        if style == styles.OIL:
-            params = {}
-        params["ai"] = dataclasses.asdict(AIParams(denoise=styles.AI_PRESETS[style]["denoise"]))
+        params["ai"] = default_ai(style)
     return params
 
 
@@ -83,7 +90,7 @@ def check_parameters(style: str, method: str, params: dict) -> None:
         AIParams(**params.pop("ai"))
     if style == styles.STENCIL:
         stencil.StencilParams(**params)
-    elif method == styles.CLASSICAL:
+    else:
         oil.OilParams(**params)
 
 
@@ -116,9 +123,11 @@ def _run_classical(job: Job, source) -> None:
         _save_stencil(job, rgb, stencil.StencilParams(**params), prefix="")
         return
     full, _ = imaging.open_upright(source)
-    rgb = np.asarray(imaging.fit(imaging.flatten(full), oil.WORKING_SIDE))
+    settings = oil.OilParams(**params)
+    limit = painter.WORKING_SIDE if settings.technique == "strokes" else oil.WORKING_SIDE
+    rgb = np.asarray(imaging.fit(imaging.flatten(full), limit))
     job.stage("Classical processing")
-    painted, steps = oil.process(rgb, oil.OilParams(**params), job.checkpoint)
+    painted, steps = oil.process(rgb, settings, job.checkpoint)
     job.stage("Saving")
     for name, image in steps.items():
         imaging.save(run.path(f"intermediates/{name}.png"), image)
@@ -126,7 +135,7 @@ def _run_classical(job: Job, source) -> None:
     height, width = painted.shape[:2]
     _finish(run, "outputs/oil_paint_effect.png",
             output_size={"pixels": [width, height], "source_pixels": list(full.size),
-                         "reduced_from_source": max(full.size) > oil.WORKING_SIDE})
+                         "reduced_from_source": max(full.size) > limit})
 
 
 def _save_stencil(job: Job, rgb, params: stencil.StencilParams, prefix: str) -> None:
@@ -169,12 +178,18 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         raise ComfyError(status.message)
 
     rgb = imaging.load_rgb(source, ai.max_side)
+    grow = ai.max_side / max(rgb.shape[:2])
+    if grow > 1:  # SDXL draws poorly below the size it was trained at, so small photos are enlarged
+        rgb = cv2.resize(rgb, None, fx=grow, fy=grow, interpolation=cv2.INTER_CUBIC)
     height, width = (max(64, round(v / 8) * 8) for v in rgb.shape[:2])  # the model works in blocks of 8
+    if style == styles.OIL and ai.from_strokes:
+        job.stage("Laying down brushstrokes")
+        rgb, _ = oil.process(rgb, oil.OilParams(**params), job.checkpoint, side=ai.max_side)
     staged = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
     imaging.save(run.path("inputs/staged.png"), staged)
 
     seed = ai.seed if ai.seed is not None else random.randrange(MAX_SEED)
-    positive = styles.assemble_prompt(style, run.data["user_guidance"])
+    positive = styles.assemble_prompt(style, run.data["user_guidance"], run.data.get("subject", ""))
     negative = ai.negative.strip() or preset["negative"]
     client = runtime.client()
     uploaded = output = prompt_id = None
@@ -182,7 +197,7 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         uploaded = client.upload_image(f"{run.id}.png", imaging.encode(staged))
         workflow = build_workflow(preset["workflow"], checkpoint=status.checkpoint, image=uploaded,
                                   positive=positive, negative=negative, seed=seed, steps=ai.steps,
-                                  denoise=ai.denoise)
+                                  denoise=ai.denoise, cfg=ai.cfg)
         sampler = workflow["6"]["inputs"]
         atomic_write_json(run.path("workflow_api.json"), workflow, durable=False)
         run.update(

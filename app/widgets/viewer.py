@@ -156,6 +156,9 @@ class _LoadTask(QRunnable):
             pass  # the window closed while this was loading
 
 
+PREVIEW = "preview:"   # a "path" with this prefix is a picture held only in memory
+
+
 class CompareView(QWidget):
     """Shows one to three titled images, or two with a divider. Loads off the GUI thread."""
 
@@ -163,6 +166,7 @@ class CompareView(QWidget):
         super().__init__()
         self.view = ViewState()
         self._cache: dict[str, QPixmap] = {}
+        self._previews = 0
         self._errors: dict[str, str] = {}
         self._loading: set[str] = set()
         self._signals = _LoadSignals()
@@ -200,10 +204,21 @@ class CompareView(QWidget):
             del self._cache[path]
         for path in wanted:
             self._errors.pop(path, None)
-            if path not in self._cache and path not in self._loading:
+            if path not in self._cache and path not in self._loading and not path.startswith(PREVIEW):
                 self._loading.add(path)
                 self._pool.start(_LoadTask(path, self._signals))
         self._refresh()
+
+    def set_preview(self, rgb) -> str:
+        """Hold an RGB array for display and return the name to show it by."""
+        height, width = rgb.shape[:2]
+        image = QImage(rgb.tobytes(), width, height, width * 3, QImage.Format.Format_RGB888)
+        for path in [p for p in self._cache if p.startswith(PREVIEW)]:
+            del self._cache[path]
+        self._previews += 1
+        name = f"{PREVIEW}{self._previews}"
+        self._cache[name] = QPixmap.fromImage(image)
+        return name
 
     def _loaded(self, path, image, error):
         self._loading.discard(path)

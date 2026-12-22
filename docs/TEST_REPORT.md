@@ -2,6 +2,12 @@
 
 **17 of 20 acceptance tests passed. The three that need real AI output (A17, A18, A19) were not run**, because no NVIDIA card or SDXL model was available.
 
+## Update, 22 December 2026
+
+- SDXL has now made a painting through the app on a Windows PC with an NVIDIA card. The connection worked, but the picture had lost the subject of the photo. The AI defaults were changed in response, **and the new ones have not been tried with SDXL yet**.
+- The painting filter was replaced by the brushstroke painter, with new tests for every slider, every look, the live preview, photo descriptions and the three-strength comparison.
+- The table below describes the first version.
+
 ## Where tests ran
 
 | | Machine | What ran |
@@ -57,8 +63,8 @@ A file of random numbers in the shape of an older Stable Diffusion 1.5 model was
 
 ## Known limits, most important first
 
-1. The AI styles are unproven with SDXL. The default prompts and strengths are starting guesses and will probably need tuning.
+1. The AI defaults are still being tuned. AI pictures may stray from the photo.
 2. Dark or busy backgrounds make heavy stencils. There is no subject selection yet.
 3. Bridges take the shortest path, which isn't always the prettiest.
-4. Paintings are at most 1600 px on the long side.
+4. Paintings are at most 2000 px on the long side.
 5. There is no way to remove a single photo or result inside the app.

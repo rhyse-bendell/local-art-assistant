@@ -2,12 +2,12 @@
 
 A private Windows 11 desktop app that turns photos into Cricut-ready stencils and impressionist-style paintings. Everything runs on your own computer: no accounts, no uploads, no online services.
 
-![Faerie Art Lab comparing a photo with its stencil](docs/images/main_window.png)
+![Faerie Art Lab comparing a photo with its painted version](docs/images/main_window.png)
 
 | Style | Classical (works on any PC) | AI (optional, needs an NVIDIA card) |
 |---|---|---|
 | **Cricut Stencil / Line Art** | Line art, a cut-safe PNG and a true vector SVG | A local AI redraws the photo, then the same cut-safe steps run on it |
-| **Impressionist Oil Painting** | "Oil Paint Effect" filter | "AI Impressionist Painting" |
+| **Impressionist Oil Painting** | Brushstroke painter with ready-made looks and 12 sliders | A local AI repaints the brushstroke version |
 
 ## Install and start
 
@@ -30,7 +30,7 @@ Setup asks separately before downloading anything for the AI styles. See [docs/S
 
 **Working:** projects, import, both classical styles, batches, cancel, history, comparison, export, reopening offline.
 
-**Built but not yet proven with the real model:** the two AI styles. The app has completed AI jobs against a real ComfyUI 0.49.0 server, but only with a stand-in model that makes noise. No picture has been made with SDXL yet, because that needs an NVIDIA card.
+**Working, still being tuned:** the two AI styles. SDXL runs on a Windows PC with an NVIDIA card, but its pictures can stray from the photo.
 
 **Not included:** LoRA loading or training, ControlNet, brush editing, HEIC photos, and a packaged `.exe`.
 
@@ -38,7 +38,7 @@ Setup asks separately before downloading anything for the AI styles. See [docs/S
 
 ```text
 app/core        projects, settings, job queues, export, health
-app/pipelines   stencil, SVG tracing, oil effect (no GUI or network code)
+app/pipelines   stencil, SVG tracing, brushstroke painter (no GUI or network code)
 app/backends    ComfyUI client and process control
 app/widgets     PySide6 widgets
 workflows       ComfyUI API templates (built-in nodes only)

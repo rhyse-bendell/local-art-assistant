@@ -71,8 +71,9 @@ def _oil():
     from .core.imaging import load_rgb
     from .pipelines import oil
     photo = load_rgb(paths.FIXTURES_DIR / "coffee.png")
-    first, _ = oil.process(photo, oil.OilParams())
-    second, _ = oil.process(photo, oil.OilParams())
+    side = max(photo.shape)
+    first, _ = oil.process(photo, oil.OilParams(), side=side)
+    second, _ = oil.process(photo, oil.OilParams(), side=side)
     if not np.array_equal(first, second):
         raise RuntimeError("two identical runs gave different pictures")
     change = float(np.abs(first.astype(int) - photo.astype(int)).mean())

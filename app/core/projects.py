@@ -243,7 +243,8 @@ class Project:
             "schema_version": SCHEMA_VERSION, "run_id": run_id, "source_image_id": image_id,
             "source_sha256": self.image(image_id)["sha256"], "style": style, "method": method,
             "status": QUEUED, "stage": "Queued", "created_at": now_iso(), "completed_at": None,
-            "user_guidance": user_guidance, "effective_prompt": None, "parameters": dict(parameters),
+            "user_guidance": user_guidance, "subject": self.image(image_id).get("description", ""),
+            "effective_prompt": None, "parameters": dict(parameters),
             "backend": None, "artifacts": [], "primary_artifact": None, "warnings": {}, "error": None,
         })
         run.update(durable=False)

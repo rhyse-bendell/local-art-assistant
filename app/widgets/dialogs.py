@@ -255,6 +255,8 @@ def describe_run(run) -> str:
                      f"{warnings['small_features']} left in the cut-safe version")
     lines += [f"Note: {warnings[k]}" for k in ("empty", "mostly_black", "source_changed") if k in warnings]
     if d["method"] == styles.AI:
+        if d["parameters"].get("ai", {}).get("from_strokes"):
+            lines.append("The AI started from the brushwork version (inputs/staged.png).")
         lines += ["", f"Prompt: {d.get('effective_prompt')}", f"Avoid: {d.get('negative_prompt')}",
                   f"Seed: {d.get('seed')}   Steps: {d.get('steps')}   Denoise: {d.get('denoise')}   CFG: {d.get('cfg')}",
                   f"Model: {d.get('checkpoint_name')}"]

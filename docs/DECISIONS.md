@@ -18,6 +18,12 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - Each SVG is drawn back to pixels and compared with the mask. It must match at 98% or more and contain no islands, or the run fails.
 - One SVG unit is 1 mm. Each opening is one path.
 
+## Paintings
+
+- The first version used OpenCV's oil filter, which turns shapes into blobs. It was replaced on 2026-12-22 by a painter that lays three layers of strokes, large to small, following the shapes in the photo. The old filters remain under Advanced.
+- Stroke sizes are relative to the picture, so the small live preview matches the full-size result.
+- Stroke placement uses a fixed random seed, so the same settings give the same picture.
+
 ## Jobs and data
 
 - One CPU worker and one AI worker. A slow AI job never delays classical work.
@@ -25,6 +31,10 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - Opening a project marks unfinished runs as interrupted, so a lock file stops two windows from opening the same project.
 
 ## AI backend
+
+- AI paintings start from the brushstroke version of the photo with a change amount of 0.38. Starting from the bare photo at 0.55, SDXL replaced the subject in a real test.
+- The description of the photo goes first in the prompt, before the guidance and the style words.
+- Photos smaller than the chosen size are enlarged before the AI step. SDXL was trained at about 1024 px.
 
 - ComfyUI is pinned to 0.49.0, the newest release that had portable Windows downloads on 2026-12-21. Newer 0.49.x tags had none.
 - `--windows-standalone-build` is not passed, because it opens a browser and turns on ComfyUI's asset database.

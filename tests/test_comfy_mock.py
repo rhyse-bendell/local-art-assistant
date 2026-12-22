@@ -3,7 +3,9 @@
 import json
 import time
 
+import cv2
 import httpx
+import numpy as np
 import pytest
 from conftest import CAT
 from test_scheduler import finish, job
@@ -67,6 +69,23 @@ def test_guidance_reaches_only_ai(lab):
     finish(scheduler)
     assert both[0].run.data["effective_prompt"] is None
     assert "bold shapes" in both[1].run.data["effective_prompt"]
+
+
+def test_ai_painting_starts_from_the_brushwork(lab, project):
+    fake, scheduler, new = lab
+    project.images[0]["description"] = "a tabby cat"
+    ai = new(styles.OIL, styles.AI)
+    scheduler.submit([ai])
+    finish(scheduler)
+    d = ai.run.data
+    assert ai.run.status == COMPLETED, d["error"]
+    assert d["effective_prompt"].startswith("a tabby cat, bold shapes, impressionist")
+    assert (d["denoise"], d["cfg"]) == (0.38, 6.0)
+    from app.core.imaging import load_rgb
+    staged = load_rgb(ai.run.path("inputs/staged.png"))
+    photo = cv2.resize(load_rgb(CAT), staged.shape[1::-1])
+    assert np.abs(staged.astype(int) - photo.astype(int)).mean() > 4
+    assert max(staged.shape) == 1024
 
 
 @pytest.mark.parametrize(("error", "expected"), [

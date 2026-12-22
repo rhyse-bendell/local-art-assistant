@@ -38,8 +38,17 @@ If the SVG gives trouble, upload the transparent PNG instead.
 
 ## Paintings
 
-- **Classical** is the *Oil Paint Effect*, a filter with brush size, vibrance and contrast. The same settings always give the same picture. Results are at most 1600 pixels on the long side.
-- **AI** repaints the photo. **Change amount** under Advanced controls how far it may drift. Faces may not stay recognisable.
+**Classical** paints your photo with thousands of brushstrokes. The same settings always give the same picture. Results are at most 2000 pixels on the long side.
+
+Start with a **Look** (Impressionist, Monet-like, Van Gogh-like, Soft or Small color dabs), then move the sliders:
+
+- **Brush size, Stroke length, Detail, Looseness:** the shape of the strokes. Raise Detail if a face gets lost.
+- **Color variation, Colored shadows, Brightness, Color vibrance, Contrast:** the color.
+- **Paint thickness, Bristle marks, Canvas texture:** the surface.
+
+**Live preview**, above the picture, repaints a smaller version as you move a slider. It isn't saved. Press **Process** to keep a full-size result.
+
+**Technique** under Advanced also has the two simpler filters from the first version.
 
 ## Compare results
 
@@ -50,9 +59,17 @@ If the SVG gives trouble, upload the transparent PNG instead.
 
 Running a photo again never replaces an earlier result.
 
-## AI notes
+## AI paintings and stencils
 
-- **Guidance** is only used by AI. For Classical, it's saved as a note.
+1. Fill in **What's in this photo?** in a few words, such as "a woman with long red hair, seen from behind". It's saved with each photo. Without it, the AI has to guess, and may paint something else.
+2. For paintings, leave **Start from the brushwork above** ticked. The AI then repaints your brushwork result, which keeps the subject in place.
+3. Tick **Try three strengths** to get three versions to compare. Pick one from the **AI** list under the picture.
+
+- **Change amount** is how far the AI may move from the picture. Below 0.3 changes little. Above 0.5 it may replace the subject.
+- **Prompt strength** is how strictly it follows the words.
+- Small photos are enlarged first, because the model draws poorly at small sizes.
+- Faces may not stay recognisable.
+- **Guidance** describes the style you want. It is only used by AI. For Classical, it's saved as a note.
 - AI jobs run one at a time. Classical results don't wait for them.
 - Each AI result stores its prompt, seed, model and full workflow, so you can see how it was made.
 

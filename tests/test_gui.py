@@ -203,3 +203,75 @@ def test_reopened_project_is_ready_to_process(qtbot, settings, tmp_path):
     assert again.gallery.checked_ids() == [] and again.controls.process_button.isEnabled()
     idle(qtbot, again)
     again.close()
+
+
+def choose_painting(w):
+    w.controls.style_buttons.button(1).setChecked(True)
+
+
+def test_live_preview_follows_the_sliders_and_saves_nothing(qtbot, window, tmp_path):
+    start(qtbot, window, tmp_path, [CAT, COFFEE])
+    choose_painting(window)
+    window.controls.strokes["stroke_size"].setValue(80)
+    window.controls.strokes["stroke_size"].setValue(60)
+    qtbot.waitUntil(lambda: window._preview is not None, timeout=20000)
+    assert window.compare.titles[1].text() == "Live preview (not saved)"
+    assert window.compare.panes[1].pixmap is not None
+    assert not window.project.runs and not window.shown_runs
+    window.gallery.setCurrentRow(1)
+    assert window._preview is None and "Live preview" not in window.compare.titles[1].text()
+
+
+def test_live_preview_can_be_turned_off(qtbot, window, tmp_path):
+    start(qtbot, window, tmp_path, [CAT])
+    window.live.setChecked(False)
+    window.controls.detail.setCurrentIndex(0)
+    qtbot.wait(1200)
+    assert window._preview is None
+
+
+def test_looks_set_the_sliders_and_edits_become_custom(window):
+    choose_painting(window)
+    window.controls._apply_look("monet")
+    window.controls._name_look()
+    assert window.controls.look.currentData() == "monet"
+    window.controls.strokes["detail"].setValue(3)
+    assert window.controls.look.currentData() == "custom"
+
+
+def test_three_strengths_and_photo_descriptions(qtbot, settings, fake_comfy, tmp_path):
+    w = make_window(qtbot, settings)
+    qtbot.waitUntil(lambda: w.ai.ready, timeout=10000)
+    start(qtbot, w, tmp_path, [CAT, COFFEE])
+    choose_painting(w)
+    w.controls.method_buttons.button(1).setChecked(True)
+    w.gallery.setCurrentRow(0)
+    qtbot.keyClicks(w.controls.subject, "a cat")
+    w.gallery.setCurrentRow(1)
+    assert w.controls.subject.text() == ""
+    w.gallery.setCurrentRow(0)
+    assert w.controls.subject.text() == "a cat"
+    w.gallery.check_all(False)
+    w.controls.three.setChecked(True)
+    assert w.process_selected() == 3
+    idle(qtbot, w)
+    runs = list(w.project.runs.values())
+    assert [r.status for r in runs] == [COMPLETED] * 3
+    assert sorted(r.data["denoise"] for r in runs) == [0.25, 0.4, 0.55]
+    assert len({r.data["seed"] for r in runs}) == 1
+    assert all(r.data["effective_prompt"].startswith("a cat, ") for r in runs)
+    assert w.history[styles.AI].count() == 3
+    w.close()
+
+
+def test_projects_from_the_first_version_get_the_new_painter(qtbot, window, settings, tmp_path):
+    from app.core.projects import Project
+    old = Project.create("Old", tmp_path / "projects")
+    old.data["ui_state"] = {"style": "oil", "method": "classical", "guidance": "hi",
+                            "oil": {"brush": "medium", "vibrance": 25, "contrast": 10, "technique": "oil"},
+                            "ai": {"oil": {"denoise": 0.55, "steps": 24, "seed": None, "max_side": 1024, "negative": ""}}}
+    old.save()
+    assert window.open_project(old.folder) and not window.warnings
+    assert window.controls.technique.currentData() == "strokes"
+    assert window.controls.look.currentData() == "impressionist"
+    assert window.controls.denoise.value() == 0.38 and window.controls.guidance.toPlainText() == "hi"
