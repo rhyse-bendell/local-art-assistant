@@ -20,7 +20,7 @@ def main(argv: list[str] | None = None) -> int:
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if sys.stdout is None or sys.stderr is None:  # pythonw has no console
         sys.stdout = sys.stderr = open(paths.logs_dir() / "hub_console.log", "a", encoding="utf-8", buffering=1)
-    faulthandler.enable()
+    faulthandler.enable(all_threads=False)   # looking into other threads can itself crash on Windows
 
     from PySide6.QtCore import QLockFile
     from PySide6.QtWidgets import QApplication, QMessageBox

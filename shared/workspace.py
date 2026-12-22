@@ -204,7 +204,7 @@ def run(window_class, module: str, log_name: str) -> int:
         sys.stdout = sys.stderr = open(paths.logs_dir() / f"{log_name}_console.log", "a", encoding="utf-8", buffering=1)
     if args.from_hub:
         hub_link.connect()
-    faulthandler.enable()
+    faulthandler.enable(all_threads=False)   # looking into other threads can itself crash on Windows
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
 

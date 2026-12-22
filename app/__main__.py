@@ -27,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout = sys.stderr = open(paths.logs_dir() / "console.log", "a", encoding="utf-8", buffering=1)
     if args.from_hub:
         hub_link.connect()
-    faulthandler.enable()
+    faulthandler.enable(all_threads=False)   # looking into other threads can itself crash on Windows
 
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication, QMessageBox
