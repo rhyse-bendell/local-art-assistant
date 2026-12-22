@@ -161,3 +161,31 @@ def fake_comfy(settings):
     settings.comfy_port = fake.port
     yield fake
     fake.close()
+
+
+@pytest.fixture
+def known_subject(monkeypatch, tmp_path):
+    """Stands in for the subject finder and answers with the drawn scene's true mask, so these tests check what the app
+    does with a mask. test_subject_real.py checks the real models. Returns the list of calls."""
+    import cv2
+    from scenes import fairy
+
+    from app.pipelines import subject
+    calls = []
+
+    def find(rgb, kind):
+        calls.append(kind)
+        mask = fairy()[1]["all" if kind == subject.AUTO else "person"]
+        return cv2.resize(mask, (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_AREA)
+
+    monkeypatch.setattr(subject, "available", lambda kind=subject.AUTO: True)
+    monkeypatch.setattr(subject, "find", find)
+    return calls
+
+
+@pytest.fixture
+def scene_file(tmp_path):
+    from scenes import fairy
+    path = tmp_path / "fairy.png"
+    Image.fromarray(fairy()[0]).save(path)
+    return path

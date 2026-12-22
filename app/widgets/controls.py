@@ -49,7 +49,7 @@ STENCIL_CONTROLS = (
     ("edge_sensitivity", STRUCTURE, "Edge sensitivity", "Higher finds fainter edges.", (0, 100)),
     ("interior_detail", STRUCTURE, "Inside detail", "How many shapes and lines inside the subject are drawn.", (0, 100)),
     ("outer_mm", STRUCTURE, "Outline", "Thickness of the line around the subject.", (0, 10, 0.1)),
-    ("shadows", STRUCTURE, "Shadows", "How much of the dark areas becomes solid black.", (0, 100)),
+    ("shadows", STRUCTURE, "Shadows", "How much of the dark areas becomes solid black. In line art, only the right half does.", (0, 100)),
     ("balance", STRUCTURE, "Black and white", "Right makes more black, left more white.", (-50, 50)),
     ("local_contrast", STRUCTURE, "Local contrast", "Brings out shapes in areas of similar brightness.", (0, 100)),
     ("noise_reduction", STRUCTURE, "Noise reduction", "Smooths grain and fine texture first.", (0, 100)),
@@ -112,7 +112,8 @@ def applicable(now: dict, drawn: bool = True) -> set[str]:
         names |= {"mask_grow_mm", "mask_smooth_mm"} | ({"crop_padding"} if now["crop"] else set())
         names |= {"background_suppression"} if now["background_treatment"] == "simplify" else set()
     if drawn:
-        toned = mode != SILHOUETTE and now["shadows"] or mode == SILHOUETTE and (now["interior_detail"] or not outlined)
+        solid = now["shadows"] > (50 if mode == LINE_ART and now["look"] != "woodcut" else 0)
+        toned = mode != SILHOUETTE and solid or mode == SILHOUETTE and (now["interior_detail"] or not outlined)
         names |= {"simplification"}
         names |= {"line_density"} if mode == LINE_ART else {"interior_detail"}
         names |= {"shadows"} if mode != SILHOUETTE else set()

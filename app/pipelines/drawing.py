@@ -339,7 +339,13 @@ def _dark(light: np.ndarray, c: Composition, p) -> np.ndarray:
 
 def smallest(c: Composition, p) -> float:
     """Area in pixels of the smallest mark to keep."""
-    return max(6.0, np.pi / 4 * (p.min_detail_mm * c.px_per_mm) ** 2 * DETAIL[p.detail][1])
+    return max(6.0, np.pi / 4 * (p.min_detail_mm * c.px_per_mm) ** 2 * DETAIL[p.detail][1] * (3 if p.look == "bold" else 1))
+
+
+def _line_widths(c: Composition, p) -> tuple[float, float]:
+    """(inner lines, outline) in pixels. The bold look draws both heavier than the sizes chosen."""
+    heavier = 1.7 if p.look == "bold" else 1.0
+    return p.stroke_mm * c.px_per_mm * heavier, p.outer_mm * c.px_per_mm * heavier
 
 
 def _finish_shapes(ink: np.ndarray, c: Composition, p) -> np.ndarray:
@@ -349,7 +355,7 @@ def _finish_shapes(ink: np.ndarray, c: Composition, p) -> np.ndarray:
     if p.look == "storybook":
         return _round(ink, 5 * c.scale)
     if p.look == "bold":
-        return _round(padded(cv2.MORPH_CLOSE, ink, disc(11 * c.scale), 0), 4 * c.scale)
+        return _round(padded(cv2.MORPH_CLOSE, ink, disc(27 * c.scale), 0), 7 * c.scale)
     faceted = np.zeros_like(ink)                          # woodcut: straight knife cuts
     contours, _ = cv2.findContours(ink, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     cuts = [q for q in (cv2.approxPolyDP(k, 4.5 * c.scale, True) for k in contours) if len(q) >= 3]
@@ -386,7 +392,7 @@ def silhouette(c: Composition, p, steps: dict) -> np.ndarray:
         open_ = np.where((calm > 255 - 130 * amount + p.balance) & (inner > 0), 255, 0).astype(np.uint8)
         open_ = drop_specks(_round(open_, sigma * 2), smallest(c, p) * 12)
         paths, _, _ = _inner_lines(c, p, smooth, amount * 0.6, 200 * c.scale)
-        cuts = draw_strokes(ink.shape, paths, p.stroke_mm * c.px_per_mm, p, c.scale, character="even")
+        cuts = draw_strokes(ink.shape, paths, _line_widths(c, p)[0], p, c.scale, character="even")
         ink = cv2.subtract(ink, cv2.bitwise_or(open_, cv2.bitwise_and(cuts, inner)))
     steps["subject_shape"] = 255 - ink
     return _finish_shapes(ink, c, p)
@@ -408,7 +414,7 @@ def detailed(c: Composition, p, steps: dict) -> np.ndarray:
     if p.look == "woodcut":
         ink = cv2.bitwise_or(ink, _hatching(light, dark, c, p))
 
-    stroke = p.stroke_mm * c.px_per_mm
+    stroke, band = _line_widths(c, p)
     if p.interior_detail:
         paths, strength, edges = _inner_lines(c, p, smooth, p.interior_detail / 100, 160 * c.scale)
         steps["edges"] = edges
@@ -417,7 +423,6 @@ def detailed(c: Composition, p, steps: dict) -> np.ndarray:
         core = cv2.erode(ink, disc(stroke * 1.6))
         ink = cv2.subtract(cv2.bitwise_or(ink, lines), cv2.bitwise_and(lines, core))
     if c.mask is not None and p.background_treatment != "keep":
-        band = p.outer_mm * c.px_per_mm
         if p.look == "storybook":                         # a light rim between the outline and the inside
             ink = cv2.bitwise_and(ink, cv2.erode(c.mask, disc((band + stroke * 0.8) * 2),
                                                  borderType=cv2.BORDER_CONSTANT, borderValue=255))
@@ -439,16 +444,18 @@ def line_art(c: Composition, p, steps: dict) -> np.ndarray:
     steps["simplified_photo"] = smooth
     paths, strength, edges = _inner_lines(c, p, smooth, p.line_density / 100, 160 * c.scale)
     steps["edges"] = edges
-    size = p.stroke_mm * c.px_per_mm
+    size, outline = _line_widths(c, p)
     ink = draw_strokes(edges.shape, paths, size, p, c.scale, strength)
-    if p.shadows:
+    # Solid black only appears in the upper half of the range, so that line art stays line art. Hatching uses all of it.
+    shadows = p.shadows if p.look == "woodcut" else 2 * p.shadows - 100
+    if shadows > 0:
         light = _lightness(smooth, c, p)
         sigma = DETAIL[p.detail][0] * c.scale
-        dark = _dark(cv2.GaussianBlur(light, (0, 0), sigma) + (100 - p.shadows) * 1.7, c, p)
+        dark = _dark(cv2.GaussianBlur(light, (0, 0), sigma) + (100 - shadows) * 1.7, c, p)
         dark = _tidy(_round(dark, sigma), smallest(c, p) * 2)
         ink = cv2.bitwise_or(ink, _hatching(light, dark, c, p) if p.look == "woodcut" else _finish_shapes(dark, c, p))
     if c.mask is not None and p.background_treatment != "keep":
-        outer = draw_strokes(ink.shape, _outline(c.mask), p.outer_mm * c.px_per_mm, p, c.scale, closed=True)
+        outer = draw_strokes(ink.shape, _outline(c.mask), outline, p, c.scale, closed=True)
         if p.background_treatment == "remove":
             ink = cv2.bitwise_and(ink, c.mask)
         ink = cv2.bitwise_or(ink, outer)

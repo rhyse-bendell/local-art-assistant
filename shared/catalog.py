@@ -276,11 +276,25 @@ class Catalog:
                 self._index_run(read_json(record), record.parent, photos)
             except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
                 log.warning("Skipping unreadable run record %s: %s", record, exc)
+        self._drop_deleted_runs()
         with self.change():
             # The same picture as a referenced photo: Art Studio has a copy of it.
             self.db.execute("INSERT OR IGNORE INTO asset_links SELECT m.asset_id, r.asset_id, 'copy_of' FROM assets m "
                             "JOIN assets r ON r.sha256 = m.sha256 AND r.storage_mode = 'reference' "
                             "WHERE m.storage_mode = 'managed' AND m.kind = 'photo'")
+
+    def _drop_deleted_runs(self):
+        """A result deleted in Art Studio leaves the library. One whose folder just isn't there is only marked missing."""
+        listed = set(self.manifest.get("runs", []))
+        with self.change():
+            for row in self.rows("SELECT native_run_id AS run, native_manifest_path AS path FROM workspace_runs WHERE workspace = 'art'"):
+                if (self.folder / row["path"]).exists():
+                    continue
+                if row["path"] in listed:
+                    self.db.execute("UPDATE assets SET availability = 'missing' WHERE workspace = 'art' AND run_id = ?", (row["run"],))
+                else:
+                    self.db.execute("DELETE FROM assets WHERE workspace = 'art' AND run_id = ?", (row["run"],))
+                    self.db.execute("DELETE FROM workspace_runs WHERE workspace = 'art' AND native_run_id = ?", (row["run"],))
 
     def _index_run(self, data: dict, folder: Path, photos: dict):
         relative = folder.relative_to(self.folder).as_posix()

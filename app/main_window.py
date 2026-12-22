@@ -409,6 +409,7 @@ class MainWindow(QMainWindow):
         if lock is None:
             return False
         self._close_project()
+        self.gallery.clear()        # while no project is open, so nothing looks for the old photos in the new project
         self.project, self._project_lock = project, lock
         self._file_log = logging.FileHandler(project.folder / "logs" / "app.log", encoding="utf-8", delay=True)
         self._file_log.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
@@ -701,12 +702,12 @@ class MainWindow(QMainWindow):
         try:
             for method, params in batches:
                 for image_id in image_ids:
-                    extra = {"preset": self.controls.preset_name()}
+                    own, extra = params, {"preset": self.controls.preset_name()}
                     if style == styles.STENCIL:
-                        params = {**params, "subject": self._subject_for(image_id, params["subject"])}
-                        if params["subject"] == stencil.MANUAL:      # a later correction must not change this run
+                        own = {**params, "subject": self._subject_for(image_id, params["subject"])}
+                        if own["subject"] == stencil.MANUAL:      # a later correction must not change this run
                             extra["mask"] = {"mask_id": self.project.image(image_id)["mask_id"]}
-                    run = self.project.create_run(image_id, style, method, params, guidance,
+                    run = self.project.create_run(image_id, style, method, own, guidance,
                                                   replaces=targets.get((image_id, style, method)), **extra)
                     jobs.append(Job(self.project, run))
             self._remember_controls()
