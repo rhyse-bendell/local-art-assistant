@@ -3,13 +3,20 @@
   Sets up Faerie Art Lab. Safe to run again at any time.
 .DESCRIPTION
   Installs the desktop app and the classical (no AI) styles into .venv inside this folder.
-  The AI engine and AI model are separate, optional downloads that are always asked about first.
+  With a suitable NVIDIA card it also offers the AI engine, the AI model and the LoRA trainer.
+  Everything is listed on one screen with sizes and licenses, and there is one question. Nothing is downloaded before it.
 .PARAMETER ProjectsRoot
   Where projects are saved. Default: %USERPROFILE%\Documents\FaerieArtLab\Projects
 .PARAMETER SkipAI
-  Don't ask about the AI engine.
+  Leave out the AI engine, the AI model and the trainer.
 .PARAMETER ComfyDir
   Use a ComfyUI portable folder you already have.
+.PARAMETER LowMemory
+  Include the AI styles on a card with less than 8 GB of memory. They may be very slow or fail.
+.PARAMETER Approved
+  Install everything listed without asking. This accepts the licenses shown.
+.PARAMETER SkipTrainingTest
+  Leave out the short real training at the end.
 .PARAMETER AllowOtherSystem
   For development only: continue on something other than 64-bit Windows 11.
 #>
@@ -17,6 +24,9 @@ param(
     [string]$ProjectsRoot = '',
     [switch]$SkipAI,
     [string]$ComfyDir = '',
+    [switch]$LowMemory,
+    [switch]$Approved,
+    [switch]$SkipTrainingTest,
     [switch]$AllowOtherSystem
 )
 . (Join-Path $PSScriptRoot 'Common.ps1')
@@ -40,91 +50,146 @@ function Find-Python312 {
 }
 
 function Install-Python312 {
-    Write-Host 'Python 3.12 (64-bit) is needed and was not found.'
-    if ((Get-Command 'winget' -ErrorAction SilentlyContinue) -and
-        (Confirm-Choice 'Install Python 3.12 for your user account now, using winget?')) {
-        & winget install --id Python.Python.3.12 --exact --scope user --source winget
-        $python = Find-Python312
-        if ($python) { return $python }
-        Write-Host 'Python was installed but is not visible yet. Close this window and run setup again.'
-        exit 1
-    }
-    Write-Host 'Install it from https://www.python.org/downloads/windows/ (the latest 3.12, "Windows installer (64-bit)"), then run setup again.'
-    exit 1
+    # Installs for this user only, so Windows doesn't ask for an administrator.
+    & winget install --id Python.Python.3.12 --exact --scope user --source winget --silent --accept-package-agreements --accept-source-agreements | Out-Host
+    $python = Find-Python312
+    if (-not $python) { throw 'Python was installed but is not visible yet. Close this window and run setup again.' }
+    return $python
 }
 
-function Expand-Portable([string]$Archive, [string]$Target) {
-    $sevenZip = @('7z', "$env:ProgramFiles\7-Zip\7z.exe") |
-        Where-Object { Get-Command $_ -ErrorAction SilentlyContinue } | Select-Object -First 1
-    if (-not $sevenZip) {
-        Write-Host '7-Zip is needed to unpack the AI engine.'
-        if ((Get-Command 'winget' -ErrorAction SilentlyContinue) -and (Confirm-Choice 'Install 7-Zip now, using winget?')) {
-            & winget install --id 7zip.7zip --exact --source winget
-            $sevenZip = "$env:ProgramFiles\7-Zip\7z.exe"
+function Get-ConfiguredComfy {
+    # The ComfyUI folder chosen in Settings, if it still looks complete.
+    $file = Join-Path $RuntimeDir 'settings.json'
+    if (-not (Test-Path -LiteralPath $file)) { return '' }
+    try { $folder = (Get-Content -Raw -LiteralPath $file | ConvertFrom-Json).comfy_dir } catch { return '' }
+    if ($folder -and (Get-ModelFolder $folder)) { return $folder }
+    return ''
+}
+
+function Get-ModelFolder([string]$Comfy) {
+    foreach ($base in (Join-Path $Comfy 'ComfyUI'), $Comfy) {
+        if (Test-Path -LiteralPath (Join-Path $base 'main.py')) { return (Join-Path $base 'models/checkpoints') }
+    }
+    return ''
+}
+
+function Get-Plan($Gpu) {
+    # Finds out what is missing and what this computer can use. Changes nothing.
+    $plan = @{ Python = $false; App = $false; Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; AI = $false; Trainer = $false; Notes = @() }
+    $plan.App = -not (Get-VenvPython)
+    $plan.Python = $plan.App -and -not (Find-Python312)
+    if ($SkipAI) { return $plan }
+    if (-not $ComfyDir) {
+        if (-not $Gpu) {
+            $plan.Notes += 'The AI styles are left out: no NVIDIA card (or driver) was found. If you have one, install its driver from https://www.nvidia.com/Download/index.aspx and run setup again.'
+            return $plan
         }
+        if ($Gpu.VramGB -lt 7.5 -and -not $LowMemory) {
+            $plan.Notes += "The AI styles are left out: they need a card with at least 8 GB of memory, and this one has $($Gpu.VramGB) GB. To try anyway, run setup with -LowMemory."
+            return $plan
+        }
+        $portable = Join-Path $RuntimeDir 'comfyui/ComfyUI_windows_portable'
+        $stamp = Join-Path $RuntimeDir 'comfyui/installed_version.txt'
+        $current = (Test-Path -LiteralPath $stamp) -and (Get-Content -LiteralPath $stamp) -eq $Manifest.comfyui.version
+        $chosen = Get-ConfiguredComfy
+        # A ComfyUI that the user chose in Settings is used as it is.
+        if ($chosen -and -not $chosen.StartsWith($RuntimeDir, [StringComparison]::OrdinalIgnoreCase)) { $plan.Comfy = $chosen; $plan.Keep = $true }
+        else { $plan.Comfy = $portable; $plan.Engine = -not $current }
     }
-    if (-not $sevenZip -or -not (Get-Command $sevenZip -ErrorAction SilentlyContinue)) {
-        throw "Install 7-Zip from https://www.7-zip.org/ and run setup again. The download is kept in $Archive"
+    $plan.AI = $true
+    $models = Get-ModelFolder $plan.Comfy
+    $plan.Model = -not ($models -and (Test-Path -LiteralPath (Join-Path $models $Manifest.checkpoints[0].filename)) -and
+        (Test-Path -LiteralPath (Join-Path $RuntimeDir 'models/installed_model.json')))
+    if ($Gpu -and $Gpu.Capability -ge 7.5 -and $Gpu.VramGB -ge 7.5) {
+        $record = Join-Path $RuntimeDir 'trainer/installed.json'
+        $plan.Trainer = -not ((Test-Path -LiteralPath $record) -and
+            (Get-Content -Raw -LiteralPath $record | ConvertFrom-Json).version -eq $Manifest.trainer.version)
     }
-    & $sevenZip 'x' $Archive "-o$Target" '-y' '-bso0' '-bsp1'
+    else { $plan.Notes += 'The trainer is left out: it needs a GTX 16 or RTX 20 series card or newer, with at least 8 GB of memory. The AI styles work without it.' }
+
+    # Unpacking needs room for the download and the result at the same time.
+    $free = Get-FreeGB $RepoRoot
+    $need = 2
+    if ($plan.Engine) { $need += 10 }
+    if ($plan.Model) { $need += 8 }
+    if (($plan.Engine -or $plan.Model) -and $free -lt $need) {
+        $plan.Notes = @("The AI styles are left out: they need $need GB of free space, and there is $free GB. Free some, then run setup again.")
+        $plan.AI = $false; $plan.Engine = $false; $plan.Model = $false; $plan.Trainer = $false
+    }
+    elseif ($plan.Trainer -and $free -lt ($need + 14)) {
+        $plan.Notes += "The trainer is left out: together with the rest it needs $($need + 14) GB of free space, and there is $free GB."
+        $plan.Trainer = $false
+    }
+    return $plan
+}
+
+function Get-EngineBuild($Gpu) {
+    # CUDA 13 builds of PyTorch need compute capability 7.5 (GTX 16 / RTX 20 series) or newer.
+    if ($Gpu.Capability -lt 7.5) { return $Manifest.comfyui.builds.nvidia_legacy }
+    return $Manifest.comfyui.builds.nvidia
+}
+
+function Confirm-Plan($Plan, $Gpu) {
+    # The only question of the whole setup. Returns all, basic or none.
+    $optional = $Plan.Engine -or $Plan.Model -or $Plan.Trainer
+    foreach ($note in $Plan.Notes) { Write-Host $note -ForegroundColor Yellow }
+    if (-not ($Plan.Python -or $Plan.App -or $optional)) {
+        Write-Host 'Everything is already installed. Checking and repairing it.'
+        return 'all'
+    }
+    Write-Stage 'What will be installed'
+    if ($Plan.Python) { Write-Part 'Python 3.12, for your user account' 0.03 'https://www.python.org, through winget' 'PSF-2.0' 'https://docs.python.org/3/license.html' }
+    if ($Plan.App) { Write-Part 'Faerie Art Lab: stencils and paintings, no AI' 0.2 'https://pypi.org' 'Open source' 'packages are listed in requirements-lock.txt' }
+    if ($optional) {
+        Write-Host ''
+        Write-Host '  Optional, for your NVIDIA card:'
+        if ($Plan.Engine) {
+            $comfy = $Manifest.comfyui
+            $build = Get-EngineBuild $Gpu
+            Write-Part "ComfyUI $($comfy.version), runs the AI" ($build.bytes / 1e9) $build.url $comfy.license $comfy.license_url
+            Write-Part "7-Zip's unpacker, for ComfyUI" ($comfy.unpacker.bytes / 1e9) $comfy.unpacker.url $comfy.unpacker.license $comfy.unpacker.license_url
+        }
+        if ($Plan.Model) {
+            $model = $Manifest.checkpoints[0]
+            Write-Part "$($model.title), the AI model" $model.approx_gb $model.url $model.license $model.license_url
+            Write-Host '               It allows personal and commercial use but forbids certain uses. Please read it.'
+        }
+        if ($Plan.Trainer) { Write-TrainerParts }
+    }
+    Write-Host ''
+    Write-Host "Into:       $RepoRoot"
+    Write-Host "Free space: $(Get-FreeGB $RepoRoot) GB"
+    Write-Host 'Your photos are never sent anywhere. After this question, setup runs on its own until it is done.'
+    if ($optional) { Write-Host 'The AI parts are large, so this can take a long time. They end with a short test.' }
+    if ($Approved) { return 'all' }
+    Write-Host ''
+    if (-not $optional) {
+        if (Confirm-Choice 'Install this and accept the licenses above?') { return 'all' }
+        return 'none'
+    }
+    Write-Host '  Y = install everything above and accept the licenses'
+    Write-Host '  B = only the basics, without AI'
+    Write-Host '  N = cancel'
+    $answer = Read-Host 'Your choice [Y/B/N]'
+    if ($answer -match '^\s*(y|yes)\s*$') { return 'all' }
+    if ($answer -match '^\s*b\s*$') { return 'basic' }
+    return 'none'
+}
+
+function Install-Engine($Gpu) {
+    $comfy = $Manifest.comfyui
+    $build = Get-EngineBuild $Gpu
+    $downloads = Join-Path $RuntimeDir 'downloads'
+    $target = Join-Path $RuntimeDir 'comfyui'
+    $archive = Join-Path $downloads 'comfyui_portable.7z'
+    $unpacker = Join-Path $downloads $comfy.unpacker.filename
+    if (-not (Test-Hash $unpacker $comfy.unpacker.sha256)) { Get-VerifiedFile $comfy.unpacker.url $unpacker $comfy.unpacker.sha256 }
+    if (-not (Test-Hash $archive $build.sha256)) { Get-VerifiedFile $build.url $archive $build.sha256 }
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    & $unpacker 'x' $archive "-o$target" '-y' '-bso0' '-bsp1'
     if ($LASTEXITCODE -ne 0) { throw "Unpacking failed (7-Zip code $LASTEXITCODE)." }
-}
-
-function Install-AI([string]$Python) {
-    $gpu = Get-NvidiaGpu
-    if ($ComfyDir) {
-        & $Python '-m' 'app.setup_tool' '--comfy-dir' $ComfyDir
-        if ($LASTEXITCODE -ne 0) { throw 'That ComfyUI folder could not be used.' }
-    }
-    else {
-        if (-not $gpu) {
-            Write-Host 'No NVIDIA graphics card (or driver) was found, so the AI engine cannot be set up automatically.'
-            Write-Host 'The classical styles work fully without it. If you do have an NVIDIA card, install its driver from'
-            Write-Host 'https://www.nvidia.com/Download/index.aspx and run setup again.'
-            return
-        }
-        Write-Host "Found $($gpu.Name) with $($gpu.VramGB) GB, driver $($gpu.Driver)."
-        if ($gpu.VramGB -lt 7.5) {
-            Write-Host 'That is probably too little graphics memory for the AI styles (8 GB is a bare minimum, 12 GB is comfortable).'
-            if (-not (Confirm-Choice 'Set up the AI engine anyway?')) { return }
-        }
-        $comfy = $Manifest.comfyui
-        # CUDA 13 builds of PyTorch need compute capability 7.5 (GTX 16 / RTX 20 series) or newer.
-        $build = if ($gpu.Capability -lt 7.5) { $comfy.builds.nvidia_legacy } else { $comfy.builds.nvidia }
-        $target = Join-Path $RuntimeDir 'comfyui'
-        $portable = Join-Path $target 'ComfyUI_windows_portable'
-        $stamp = Join-Path $target 'installed_version.txt'
-        if ((Test-Path -LiteralPath $stamp) -and (Get-Content -LiteralPath $stamp) -eq $comfy.version) {
-            Write-Host "ComfyUI $($comfy.version) is already installed."
-        }
-        else {
-            $free = Get-FreeGB $RepoRoot
-            Write-Host ''
-            Write-Host "AI engine:   ComfyUI $($comfy.version), $($build.description)"
-            Write-Host "Download:    $([math]::Round($build.bytes / 1e9, 1)) GB, about 7 GB once unpacked"
-            Write-Host "From:        $($build.url)"
-            Write-Host "Into:        $target"
-            Write-Host "License:     $($comfy.license), $($comfy.license_url)"
-            Write-Host "Free space:  $free GB"
-            if ($free -lt 20) { Write-Host 'The engine and the AI model together need about 20 GB free. Free some space first.' -ForegroundColor Yellow; return }
-            if (-not (Confirm-Choice 'Download and install the AI engine?')) { return }
-            $archive = Join-Path $RuntimeDir 'downloads/comfyui_portable.7z'
-            if (-not (Test-Hash $archive $build.sha256)) { Get-VerifiedFile $build.url $archive $build.sha256 }
-            New-Item -ItemType Directory -Force -Path $target | Out-Null
-            Expand-Portable $archive $target
-            Set-Content -LiteralPath $stamp -Value $comfy.version
-            Remove-Item -LiteralPath $archive
-        }
-        & $Python '-m' 'app.setup_tool' '--comfy-dir' $portable
-        if ($LASTEXITCODE -ne 0) { throw 'The unpacked AI engine looks incomplete. Run setup again.' }
-    }
-
-    & (Join-Path $PSScriptRoot 'Download_Model.ps1')
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host 'The AI model is not installed, so the AI styles stay off. Run setup again when you want it.'
-        return
-    }
-    $script:AIReadyToTest = $true
+    Set-Content -LiteralPath (Join-Path $target 'installed_version.txt') -Value $comfy.version
+    Remove-Item -LiteralPath $archive, $unpacker
 }
 
 try {
@@ -149,6 +214,15 @@ try {
     $gpu = Get-NvidiaGpu
     if ($gpu) { Write-Host "NVIDIA graphics: $($gpu.Name), $($gpu.VramGB) GB, driver $($gpu.Driver)" }
     else { Write-Host 'NVIDIA graphics: none found (only needed for the optional AI styles)' }
+    $plan = Get-Plan $gpu
+    if ($plan.Python -and -not (Get-Command 'winget' -ErrorAction SilentlyContinue)) {
+        Write-Host 'Python 3.12 (64-bit) is needed and was not found. Install it from https://www.python.org/downloads/windows/'
+        Write-Host '(the latest 3.12, "Windows installer (64-bit)"), then run setup again.'
+        exit 1
+    }
+    $choice = Confirm-Plan $plan $gpu
+    if ($choice -eq 'none') { Write-Host 'Nothing was installed.'; exit 3 }
+    if ($choice -eq 'basic') { $plan.AI = $false; $plan.Trainer = $false }
 
     Write-Stage 'Python environment'
     $venvPython = Get-VenvPython
@@ -191,23 +265,44 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { exit 1 }
 
-    $script:AIReadyToTest = $false
-    if (-not $SkipAI) {
-        Write-Stage 'Optional: AI styles'
-        Write-Host 'The AI styles run entirely on this computer. They need an NVIDIA card and about 9 GB of downloads.'
-        Write-Host 'Your photos are never sent anywhere. Everything else works without this.'
-        if ($ComfyDir -or (Confirm-Choice 'Install local AI engine?')) {
-            try { Install-AI $venvPython }
-            catch { Write-Host "AI setup stopped: $($_.Exception.Message)" -ForegroundColor Yellow }
+    $problems = @()
+    $aiReady = $false
+    if ($plan.AI) {
+        Write-Stage 'AI styles'
+        try {
+            if ($plan.Engine) { Install-Engine $gpu }
+            if (-not $plan.Keep) {
+                & $venvPython '-m' 'app.setup_tool' '--comfy-dir' $plan.Comfy
+                if ($LASTEXITCODE -ne 0) { throw 'The AI engine looks incomplete.' }
+            }
+            & (Join-Path $PSScriptRoot 'Download_Model.ps1') -Approved
+            if ($LASTEXITCODE -ne 0) { throw 'The AI model could not be installed.' }
+            $aiReady = $true
         }
+        catch { $problems += "AI styles: $($_.Exception.Message)" }
     }
 
     Write-Stage 'Testing the installation'
     $arguments = @('-m', 'app.validate', '--json', (Join-Path $RuntimeDir 'health.json'))
-    if ($script:AIReadyToTest) { $arguments += '--ai' }
+    if ($aiReady) { $arguments += '--ai' }
     & $venvPython @arguments
     $result = $LASTEXITCODE
     if ($result -eq 1) { exit 1 }
+    if ($aiReady -and $result -ne 0) { $problems += 'AI styles: they are installed, but the test above failed.' }
+
+    if ($plan.Trainer -and $aiReady) {
+        # Without a working AI engine the short training can't finish, so it is left out.
+        $skip = $SkipTrainingTest -or $result -ne 0
+        & (Join-Path $PSScriptRoot 'Setup_Training_Studio.ps1') -Approved -SkipTest:$skip
+        if ($LASTEXITCODE -ne 0) { $problems += 'Trainer: it did not finish. The message above says why.' }
+    }
+    if ($problems) {
+        Write-Host ''
+        Write-Host 'Stencils and paintings are ready, but an optional part is not:' -ForegroundColor Yellow
+        foreach ($problem in $problems) { Write-Host "  $problem" -ForegroundColor Yellow }
+        Write-Host 'Double-click scripts\Setup_Art_Lab.bat to try again. It continues where it stopped.'
+        exit 2
+    }
     Write-Host ''
     Write-Host 'Setup is finished. Start the app by double-clicking scripts\Start_Art_Lab.bat' -ForegroundColor Green
     exit 0

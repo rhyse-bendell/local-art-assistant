@@ -15,7 +15,7 @@ A private Windows 11 desktop app that turns photos into Cricut-ready stencils an
 2. Double-click `scripts\Start_Art_Lab.bat`. The first time, it offers to run setup.
 3. After that, the same file starts the app at the Hub, where you choose a project and what to do with it.
 
-Setup asks separately before downloading anything for the AI styles. See [docs/SETUP.md](docs/SETUP.md).
+Setup lists everything on one screen, with sizes and licenses, and asks once. See [docs/SETUP.md](docs/SETUP.md).
 
 ## Guides
 

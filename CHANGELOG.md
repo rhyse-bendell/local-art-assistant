@@ -1,5 +1,11 @@
 # Changes
 
+## 0.3.1, 22 December 2026
+
+- The first start asks one question. One screen lists every download with its size, source and license, and setup then runs on its own until the app opens.
+- With a suitable NVIDIA card, that includes the AI styles and the trainer for Training Studio.
+- 7-Zip no longer has to be installed, so Windows doesn't ask for an administrator.
+
 ## 0.3.0, 22 December 2026: Project Library, Training Studio and LoRAs
 
 - **Project Library:** browse all photos and results, see how each was made, and list folders of photos without copying them.

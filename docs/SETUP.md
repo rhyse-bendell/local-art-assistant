@@ -12,7 +12,17 @@
 
 ## Install
 
-Double-click `scripts\Start_Art_Lab.bat` and answer **Y**, or double-click `scripts\Setup_Art_Lab.bat`. Setup is safe to run again: use it to repair the app or to add the AI styles later.
+Double-click `scripts\Start_Art_Lab.bat`. The first time, it shows everything it will install, with sizes, sources and licenses, and asks **one question**:
+
+- **Y** installs all of it and accepts the licenses.
+- **B** installs only the basics, without AI.
+- **N** cancels. Nothing is downloaded.
+
+After that it runs on its own, tests the result and opens the app. If an optional part fails, it tells you and waits for a key.
+
+With a suitable NVIDIA card, the list includes the AI styles and the trainer. That is about 12 GB of downloads and needs 34 GB of free space during setup. Parts that your computer can't use are left out, and setup says why.
+
+Run `scripts\Setup_Art_Lab.bat` again at any time to repair the app or add what's missing. It only asks if there is something new to install.
 
 Setup will:
 
@@ -30,7 +40,7 @@ powershell -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -ProjectsRoot
 
 ## The AI styles
 
-If you answer **Y** to "Install local AI engine?", setup shows the size, address, destination and license of each download, and asks before starting it.
+These come with **Y** if you have an NVIDIA card with at least 8 GB of memory:
 
 | Download | Size | From | License |
 |---|---|---|---|
@@ -39,7 +49,7 @@ If you answer **Y** to "Install local AI engine?", setup shows the size, address
 
 - Interrupted downloads continue where they stopped. Files are only used if their checksum matches.
 - Cards older than the GTX 16 series get ComfyUI's CUDA 12.6 build automatically.
-- Unpacking needs 7-Zip. Setup offers to install it with winget.
+- Unpacking uses 7-Zip's small standalone program, version 26.05 (LGPL-2.1-or-later). Nothing is installed for it.
 - Setup never changes your NVIDIA driver. If the engine won't start, update the driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx).
 - Setup finishes by making two real test pictures. If they succeed, the AI styles work on your PC.
 
@@ -47,9 +57,7 @@ Already have ComfyUI? Point to it in **Settings > AI Backend**, or run setup wit
 
 ## The trainer for Training Studio (optional)
 
-You only need this to train your own LoRAs. Set up the AI styles first, then double-click `scripts\Setup_Training_Studio.bat`.
-
-It needs an NVIDIA card. It shows this list with the exact sizes and asks before downloading:
+You only need this to train your own LoRAs. It comes with **Y** in the normal setup, on a GTX 16 or RTX 20 series card or newer. If you already have the AI styles, `scripts\Setup_Training_Studio.bat` adds just the trainer, also with one question:
 
 | Download | From | License |
 |---|---|---|

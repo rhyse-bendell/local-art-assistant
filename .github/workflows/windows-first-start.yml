@@ -1,0 +1,32 @@
+name: Windows first start
+
+# Starts a fresh copy on a clean Windows machine, answers Y once, and checks that everything gets installed.
+# The machine has no GPU and gets no SDXL model, so no AI pictures are made and nothing is trained.
+on:
+  push:
+    paths:
+      - config/**
+      - scripts/**
+      - tests/windows_first_start.ps1
+      - training_studio/install_trainer.py
+      - training_studio/sd_scripts.py
+      - .github/workflows/windows-first-start.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  first-start:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: First start with a single Y
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows_first_start.ps1
+          exit $LASTEXITCODE

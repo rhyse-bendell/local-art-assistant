@@ -18,12 +18,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Set up with Windows PowerShell 5.1
+      - name: Set up with Windows PowerShell 5.1, answering Y once
         shell: powershell
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -SkipAI
+          'Y' | powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -SkipAI
           exit $LASTEXITCODE
-      - name: Run setup a second time
+      - name: Run setup a second time, which asks nothing
         shell: powershell
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup_Art_Lab.ps1 -SkipAI

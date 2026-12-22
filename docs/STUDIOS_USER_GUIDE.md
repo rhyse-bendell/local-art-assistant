@@ -38,7 +38,7 @@ Describe what changes from photo to photo, such as clothes, place and light. Lea
 
 ### 4. Train
 
-The first time, close the app and double-click `scripts\Setup_Training_Studio.bat`. It shows the download size, source and licenses, and asks first. It needs the AI engine and SDXL model from the normal setup.
+If you answered **Y** in setup, the trainer is ready. Otherwise close the app and double-click `scripts\Setup_Training_Studio.bat`. It shows the download size, source and licenses, and asks once. It needs the AI engine and SDXL model from the normal setup.
 
 Then choose a name and **Start Training**. The suggested settings are a sensible start.
 

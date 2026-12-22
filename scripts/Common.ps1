@@ -21,6 +21,24 @@ function Confirm-Choice([string]$Question) {
     return ($answer -match '^\s*(y|yes)\s*$')
 }
 
+function Write-Part([string]$Name, [double]$GB, [string]$From, [string]$License, [string]$LicenseUrl) {
+    # One line of the list that is shown before anything is downloaded.
+    $size = if ($GB -ge 0.1) { "$([math]::Round($GB, 1)) GB" } else { 'under 0.1 GB' }
+    Write-Host "  $Name ($size)"
+    Write-Host "      From:    $From"
+    Write-Host "      License: $License, $LicenseUrl"
+}
+
+function Write-TrainerParts {
+    $trainer = $Manifest.trainer
+    $torch = $trainer.pytorch
+    Write-Part "$($trainer.title) $($trainer.version), trains LoRAs" ($trainer.bytes / 1e9) $trainer.url $trainer.license $trainer.license_url
+    Write-Part "PyTorch $($torch.version) for the trainer" (($torch.wheels | Measure-Object -Property bytes -Sum).Sum / 1e9) 'https://download.pytorch.org' $torch.license $torch.license_url
+    Write-Part 'NVIDIA CUDA and cuDNN libraries, and other packages for the trainer' ($trainer.packages_bytes / 1e9) 'https://pypi.org' 'NVIDIA licenses' 'https://docs.nvidia.com/cuda/eula/index.html'
+    Write-Host '               and https://docs.nvidia.com/deeplearning/cudnn/latest/eula.html'
+    Write-Host '               The other packages are listed in config\trainer-requirements-lock.txt'
+}
+
 function Get-FreeGB([string]$Path) {
     while (-not (Test-Path -LiteralPath $Path)) { $Path = Split-Path -Parent $Path }
     $root = [System.IO.Path]::GetPathRoot((Resolve-Path -LiteralPath $Path).ProviderPath)

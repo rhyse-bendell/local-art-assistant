@@ -7,12 +7,17 @@ cd /d "%~dp0.."
 
 if exist ".venv\Scripts\pythonw.exe" goto check
 echo Faerie Art Lab isn't set up on this computer yet.
-echo Setup downloads about 200 MB of free software into this folder.
-echo It asks separately before anything for the optional AI styles.
-choice /c YN /m "Run setup now"
-if errorlevel 2 exit /b 1
+echo Setup shows what it will install and asks once. Then the app opens by itself.
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0Setup_Art_Lab.ps1"
+if errorlevel 3 exit /b 1
+if errorlevel 2 goto partly
 if errorlevel 1 goto failed
+goto check
+
+:partly
+echo.
+echo Read the message above, then press a key to open the app without that part.
+pause
 
 :check
 ".venv\Scripts\python.exe" -c "import PySide6.QtWidgets, numpy, PIL, httpx, cv2; cv2.xphoto.oilPainting"
