@@ -85,9 +85,11 @@ try {
     Invoke-Checked $python @('-m', 'venv', $venv) 'The Python environment could not be created.'
     $own = Join-Path $venv 'Scripts/python.exe'
     if (-not (Test-Path -LiteralPath $own)) { $own = Join-Path $venv 'bin/python' }
-    Invoke-Checked $own @('-m', 'pip', 'install', '--disable-pip-version-check', '--require-hashes', '--only-binary', ':all:',
+    # The list is complete, PyTorch follows separately, and pip check confirms that nothing is missing.
+    Invoke-Checked $own @('-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps', '--require-hashes', '--only-binary', ':all:',
         '-r', (Join-Path $RepoRoot $trainer.requirements)) 'Installing the packages failed. The message above says why.'
     Invoke-Checked $own (@('-m', 'pip', 'install', '--disable-pip-version-check', '--no-deps', '--no-index') + $wheels) 'Installing PyTorch failed.'
+    Invoke-Checked $own @('-m', 'pip', 'check') 'The packages do not fit together. The message above says why.'
     Write-Host 'Trying it. The first start takes a minute...'
     Invoke-Checked $python @('-m', 'training_studio.install_trainer', $archive, $own) 'The trainer is not ready.'
     Remove-Item -LiteralPath (@($archive) + $wheels)

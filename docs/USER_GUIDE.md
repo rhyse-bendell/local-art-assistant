@@ -71,6 +71,7 @@ Running a photo again never replaces an earlier result.
 - **Prompt strength** is how strictly it follows the words.
 - Small photos are enlarged first, because the model draws poorly at small sizes.
 - Faces may not stay recognisable.
+- **LoRA** adds a subject or style you trained. See [Use a LoRA](STUDIOS_USER_GUIDE.md#use-a-lora-in-art-studio).
 - **Guidance** describes the style you want. It is only used by AI. For Classical, it's saved as a note.
 - AI jobs run one at a time. Classical results don't wait for them.
 - Each AI result stores its prompt, seed, model and full workflow, so you can see how it was made.

@@ -2,6 +2,45 @@
 
 **17 of 20 acceptance tests passed. The three that need real AI output (A17, A18, A19) were not run**, because no NVIDIA card or SDXL model was available.
 
+## Version 0.3.0: Project Library, Training Studio and LoRAs, 22 December 2026
+
+**Everything passed that can be tested without an NVIDIA card. Training a real SDXL LoRA, and how good its pictures are, is not proven yet.** The suite now has 192 tests.
+
+What "tested" means in this table:
+
+- **Automated:** the shipped code and windows, driven by a script. Where a trainer or AI engine is needed, a small stand-in program takes its place. That proves the app's side only.
+- **Real process:** the shipped program started on its own and was used through its window.
+- **Real engines:** sd-scripts 0.13.1 and ComfyUI 0.49.0, both unmodified, on a processor with no network. The model had SDXL's structure but random content, so the pictures were noise.
+
+| ID | Test | Result | Evidence |
+|---|---|---|---|
+| L01 | 1,000 photos stay responsive | Passed | Automated |
+| L02 | Scan twice, no duplicates | Passed | Automated |
+| L03 | Moved photo is reported | Passed | Automated |
+| L04 | Where results came from | Passed | Automated. Missing details are shown as unknown |
+| L05 | Projects don't mix | Passed | Automated |
+| L06 | Send to Art Studio, limit of 100 | Passed | Automated, and real process |
+| T01 | Import a large folder | Passed | Automated |
+| T02 | Tag many photos, undo | Passed | Automated |
+| T03 | Train, holdout and exclude are kept | Passed | Automated, and real process |
+| T04 | Pictures with matching captions | Passed | Automated |
+| T05 | Dataset versions never change | Passed | Automated |
+| T06 | No trainer installed | Passed | Automated |
+| M01 | No LoRA: nothing changes | Passed | Automated: the job sent to the engine is identical |
+| M02 | LoRA is used and recorded | **Partly** | Automated, and real engines: the picture changed with the LoRA. Not tried with real SDXL |
+| M03 | Wrong kind of LoRA is refused | Passed | Automated |
+| M04 | Real training | **Partly** | Real engines: finished with a log, checkpoints and a LoRA. Not tried on a graphics card or with real SDXL |
+| M05 | Stop, continue, busy graphics card | **Partly** | Automated with the stand-in trainer. Not tried on a graphics card |
+| M06 | Chosen LoRA appears in Art Studio | Passed | Automated, and real engines |
+
+**Not tested:** training speed, memory use on any graphics card, how good a LoRA gets, the 8-bit optimizer while training, and training for hours.
+
+### Prove the rest on your PC
+
+1. Run `scripts\Setup_Training_Studio.bat`. It ends with a short real training on your graphics card, and pictures with and without the result. This settles M02 and M04.
+2. Follow the [Training Studio guide](STUDIOS_USER_GUIDE.md#training-studio) with 15 to 40 photos.
+3. During training, choose **Stop and Save**, then **Continue This Run**. This settles M05.
+
 ## Version 0.2.0: the Hub, 22 December 2026
 
 **All 12 Hub acceptance tests passed on Windows Server 2025, without a graphics card or AI.** The suite now has 147 tests: the 116 from before, unchanged, and 31 new ones.

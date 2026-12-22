@@ -45,6 +45,21 @@ If you answer **Y** to "Install local AI engine?", setup shows the size, address
 
 Already have ComfyUI? Point to it in **Settings > AI Backend**, or run setup with `-ComfyDir "C:\path\to\ComfyUI_windows_portable"`.
 
+## The trainer for Training Studio (optional)
+
+You only need this to train your own LoRAs. Set up the AI styles first, then double-click `scripts\Setup_Training_Studio.bat`.
+
+It needs an NVIDIA card. It shows this list with the exact sizes and asks before downloading:
+
+| Download | From | License |
+|---|---|---|
+| sd-scripts 0.13.1, the trainer | github.com/kohya-ss/sd-scripts | Apache-2.0 |
+| PyTorch 2.16.0 for CUDA 13.2 | download.pytorch.org | BSD-3-Clause |
+| NVIDIA CUDA and cuDNN libraries | pypi.org | NVIDIA's own licenses |
+| Other Python packages | pypi.org | Listed in `config/trainer-requirements-lock.txt` |
+
+The download is about 2.4 GB. Every file is checked against a fixed checksum. The trainer gets its own folder, `runtime\trainer`, so it can't disturb the app or ComfyUI. Delete that folder to remove it.
+
 ## Check an installation
 
 ```powershell
