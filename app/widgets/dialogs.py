@@ -137,7 +137,7 @@ class ExportDialog(QDialog):
         inner = QVBoxLayout(box)
         self.scopes = QButtonGroup(self)
         self._keys = [self.SHOWN, self.CHECKED, self.ALL]
-        labels = ["The results shown now", f"Latest results of the {checked_count} selected photos",
+        labels = ["The results shown now", f"Latest results of the {checked_count} ticked photos",
                   "Every completed result in the project"]
         for index, label in enumerate(labels):
             button = QRadioButton(label)

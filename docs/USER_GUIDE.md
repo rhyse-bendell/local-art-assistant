@@ -4,9 +4,9 @@
 
 1. Choose **New**, name the project, and choose **Create**.
 2. Drop photos onto the list on the left (JPG, PNG or WEBP, up to 100 per project). The app copies them and never changes your originals.
-3. Tick the photos to process.
+3. Tick the photos to process. With none ticked, the app processes the photo on screen.
 4. On the right, choose **Cricut Stencil / Line Art** and set **Finished width**.
-5. Choose **Process Selected**.
+5. Press the **Process** button on the right.
 6. Choose **Export Selected** and keep **SVG** ticked.
 
 Photos with a clear subject and a light, plain background make the best stencils.

@@ -50,7 +50,7 @@ def start(qtbot, w, tmp_path, files):
 def test_full_session_and_reopen(qtbot, settings, tmp_path):
     w = make_window(qtbot, settings)
     start(qtbot, w, tmp_path, make_photos(tmp_path / "in", 20) + [CAT])
-    assert w.gallery.count() == 21 and w.count_label.text() == "21 of 100 photos, 21 selected"
+    assert w.gallery.count() == 21 and w.count_label.text() == "21 of 100 photos, 21 ticked"
     w.gallery.check_all(False)
     w.gallery.setCurrentRow(20)
     w.gallery.item(20).setCheckState(Qt.CheckState.Checked)
@@ -176,3 +176,30 @@ def test_rejected_files_are_explained(qtbot, window, tmp_path):
     bad.write_bytes(b"nope")
     start(qtbot, window, tmp_path, [bad, CAT])
     assert window.gallery.count() == 1 and "bad.jpg" in window.warnings[0]
+
+
+def test_with_nothing_ticked_the_photo_on_screen_is_processed(qtbot, window, tmp_path):
+    button = window.controls.process_button
+    assert not button.isEnabled()
+    start(qtbot, window, tmp_path, [CAT, COFFEE])
+    assert button.text() == "Process 2 Ticked Photos"
+    window.gallery.check_all(False)
+    window.gallery.setCurrentRow(1)
+    assert button.isEnabled() and button.text() == "Process This Photo"
+    button.click()
+    idle(qtbot, window)
+    runs = list(window.project.runs.values())
+    assert [r.data["source_image_id"] for r in runs] == [window.gallery.current_id()]
+    assert runs[0].status == COMPLETED
+
+
+def test_reopened_project_is_ready_to_process(qtbot, settings, tmp_path):
+    w = make_window(qtbot, settings)
+    start(qtbot, w, tmp_path, [CAT])
+    folder = w.project.folder
+    w.close()
+    again = make_window(qtbot, settings)
+    assert again.open_project(folder)
+    assert again.gallery.checked_ids() == [] and again.controls.process_button.isEnabled()
+    idle(qtbot, again)
+    again.close()

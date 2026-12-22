@@ -91,7 +91,7 @@ class ControlsPanel(QWidget):
         layout.addWidget(self.advanced_toggle)
         self._build_advanced(layout)
 
-        self.process_button = QPushButton("Process Selected")
+        self.process_button = QPushButton("Process This Photo")
         self.process_button.setMinimumHeight(38)
         self.process_button.setDefault(True)
         self.process_button.clicked.connect(self.process_requested)

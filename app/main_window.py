@@ -236,6 +236,7 @@ class MainWindow(QMainWindow):
         self.bridge.health_ready.connect(self._health_ready)
         self.gallery.files_dropped.connect(self.import_files)
         self.gallery.image_selected.connect(lambda _id: self.refresh_view())
+        self.gallery.image_selected.connect(lambda _id: self._update_counts())
         self.gallery.checks_changed.connect(self._update_counts)
         self.check_all.clicked.connect(lambda: self.gallery.check_all(True))
         self.check_none.clicked.connect(lambda: self.gallery.check_all(False))
@@ -453,16 +454,22 @@ class MainWindow(QMainWindow):
         elif not total:
             self.count_label.setText("Drop photos here, or use Add Images.")
         else:
-            self.count_label.setText(f"{total} of {MAX_IMAGES} photos, {len(checked)} selected")
-        self.controls.process_button.setEnabled(bool(checked))
-        self.controls.process_button.setText(f"Process Selected ({len(checked)})" if checked else "Process Selected")
+            self.count_label.setText(f"{total} of {MAX_IMAGES} photos, {len(checked)} ticked")
+        self.controls.process_button.setEnabled(bool(self._ids_to_process()))
+        self.controls.process_button.setText(f"Process {len(checked)} Ticked Photo{'' if len(checked) == 1 else 's'}"
+                                             if checked else "Process This Photo")
 
     # ---- processing ----------------------------------------------------------------
 
+    def _ids_to_process(self) -> list[str]:
+        """The ticked photos, or the one on screen if none are ticked."""
+        current = self.gallery.current_id()
+        return self.gallery.checked_ids() or ([current] if current else [])
+
     def process_selected(self) -> int:
-        image_ids = self.gallery.checked_ids()
+        image_ids = self._ids_to_process()
         if not self.project or not image_ids:
-            self.warn("No photos selected", "Tick at least one photo first.")
+            self.warn("No photos yet", "Add a photo first.")
             return 0
         style, methods = self.controls.current_style(), self.controls.methods()
         params = {m: self.controls.parameters(m) for m in methods}
@@ -631,7 +638,7 @@ class MainWindow(QMainWindow):
             classical, ai = self._picked(styles.CLASSICAL), self._picked(styles.AI)
 
             def item(method, run):
-                text = ("No result yet. Choose settings on the right, then Process Selected."
+                text = ("No result yet. Choose settings on the right, then press Process."
                         if method == styles.CLASSICAL or self.ai.ready else self.ai.message)
                 return styles.RESULT_LABELS[style, method], self._artifact_path(run), text
 
