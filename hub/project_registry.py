@@ -66,9 +66,13 @@ def set_aside(path: Path) -> Path:
     return backup
 
 
+def registry_file() -> Path:
+    return paths.runtime_dir() / "hub" / "projects.json"
+
+
 class Registry:
     def __init__(self):
-        self.path = paths.runtime_dir() / "hub" / "projects.json"
+        self.path = registry_file()
         self.entries: list[Entry] = []
         self.active_id = ""
         self.window_geometry = ""

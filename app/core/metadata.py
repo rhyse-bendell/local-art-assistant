@@ -5,10 +5,13 @@ import json
 import os
 import re
 import secrets
+import threading
 import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+
+from .. import paths
 
 
 def now_iso() -> str:
@@ -65,3 +68,22 @@ def atomic_write_json(path: Path, value, durable: bool = True) -> None:
 
 def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+_cache_lock = threading.Lock()
+
+
+def cached_sha256(path: Path) -> str:
+    """SHA-256 of a large model file, worked out again only if the file changes."""
+    info = path.stat()
+    key = f"{path}|{info.st_size}|{int(info.st_mtime)}"
+    cache_path = paths.runtime_dir() / "models" / "checksums.json"
+    with _cache_lock:
+        try:
+            cache = read_json(cache_path)
+        except (OSError, ValueError):
+            cache = {}
+        if key not in cache:
+            cache[key] = sha256_file(path)
+            atomic_write_json(cache_path, cache)
+        return cache[key]

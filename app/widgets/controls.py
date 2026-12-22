@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBo
                                QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
                                QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget)
 
+from shared.lora_registry import FAMILY_NAMES, SDXL
+
 from .. import styles
 from ..core.jobs import MAX_SEED, default_ai
 from ..pipelines import painter
@@ -217,6 +219,16 @@ class ControlsPanel(QWidget):
         self.three = QCheckBox("Try three strengths (0.25, 0.4, 0.55)")
         self.three.setToolTip("Makes three AI versions to compare. Pick one under 'AI:' below the picture.")
         self.three.toggled.connect(lambda on: self.denoise.setEnabled(not on))
+        self.lora = QComboBox()
+        self.lora.setToolTip("A small add-on that teaches the AI a subject or style of yours. "
+                             "Train or add them in Training Studio.")
+        self.lora.setAccessibleName("LoRA")
+        self.lora.currentIndexChanged.connect(lambda _i: self.lora_strength.setEnabled(bool(self.lora.currentData())))
+        self.lora_strength = _spin(0.0, 2.0, 0.05, 0.8)
+        self.lora_strength.setToolTip("How strongly the LoRA shows. Around 0.6 to 1.0 usually works best.")
+        self.set_loras([])
+        form.addRow("LoRA", self.lora)
+        form.addRow("LoRA strength", self.lora_strength)
         form.addRow("Change amount", self.denoise)
         form.addRow("Prompt strength", self.cfg)
         form.addRow(self.from_strokes)
@@ -361,11 +373,37 @@ class ControlsPanel(QWidget):
 
     # ---- settings in and out -------------------------------------------------------
 
+    def set_loras(self, loras: list) -> None:
+        """What the Model Library has now. The current choice stays, even if its LoRA is gone."""
+        chosen, strength = self.lora.currentData(), self.lora_strength.value()
+        self.lora.clear()
+        self.lora.addItem("None", None)
+        for lora in loras:
+            fits = lora.family == SDXL
+            self.lora.addItem(lora.label if fits else f"{lora.label}: for {FAMILY_NAMES[lora.family]}",
+                              {"model_id": lora.model_id, "name": lora.name})
+            self.lora.model().item(self.lora.count() - 1).setEnabled(fits)
+        self._choose_lora({**chosen, "strength": strength} if chosen else None)
+
+    def _choose_lora(self, wanted: dict | None) -> None:
+        index = 0
+        if wanted:
+            self.lora_strength.setValue(wanted["strength"])
+            index = next((i for i in range(1, self.lora.count())
+                          if self.lora.itemData(i)["model_id"] == wanted["model_id"]), 0)
+            if not index:       # say so here, and again if it's used, instead of quietly leaving it out
+                self.lora.addItem(f"{wanted['name']} (not found)", {k: wanted[k] for k in ("model_id", "name")})
+                index = self.lora.count() - 1
+        self.lora.setCurrentIndex(index)
+        self.lora_strength.setEnabled(bool(index))
+
     def _read_ai(self) -> dict:
         return {"denoise": round(self.denoise.value(), 2), "steps": self.steps.value(),
                 "seed": None if self.random_seed.isChecked() else int(self.seed.value()),
                 "max_side": self.max_side.currentData(), "negative": self.negative.toPlainText().strip(),
-                "cfg": round(self.cfg.value(), 1), "from_strokes": self.from_strokes.isChecked()}
+                "cfg": round(self.cfg.value(), 1), "from_strokes": self.from_strokes.isChecked(),
+                "lora": {**self.lora.currentData(), "strength": round(self.lora_strength.value(), 2)}
+                if self.lora.currentData() else None}
 
     def _write_ai(self, data: dict) -> None:
         self.denoise.setValue(data["denoise"])
@@ -376,6 +414,7 @@ class ControlsPanel(QWidget):
         self.negative.setPlainText(data["negative"])
         self.cfg.setValue(data["cfg"])
         self.from_strokes.setChecked(data["from_strokes"])
+        self._choose_lora(data["lora"])
 
     def _read_stencil(self) -> dict:
         return {"detail": self.detail.currentData(), "edge_sensitivity": self.edge.value(),

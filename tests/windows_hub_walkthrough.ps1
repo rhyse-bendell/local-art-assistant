@@ -106,6 +106,28 @@ try {
     Start-Sleep -Seconds 1
     Save-Screen 'back_at_hub'
 
+    foreach ($place in 'Project Library', 'Training Studio') {
+        Press $Hub "Open $place"
+        Wait-For "Faerie in $place" { Get-Window "Faerie - $place*" } | Out-Null
+        Wait-For 'the Hub to step aside' { -not (Get-Window $Hub) } | Out-Null
+        if ($place -eq 'Training Studio') {
+            foreach ($tab in 'Dataset', 'Train', 'Model Library') {
+                Step "Choose '$tab'"
+                $item = Wait-For "tab '$tab'" {
+                    $kind = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+                    (Get-Window "Faerie - $place*").FindAll('Descendants', $kind) | Where-Object { $_.Current.Name -eq $tab } | Select-Object -First 1
+                }
+                $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                Start-Sleep -Milliseconds 700
+                Save-Screen ("training_" + $tab.Replace(' ', '_').ToLower())
+            }
+        }
+        else { Start-Sleep -Seconds 2; Save-Screen 'library' }
+        Press "Faerie - $place*" ([string][char]0x2190 + ' Return to Hub')
+        Wait-For 'the Hub to come back' { (Get-Window $Hub) -and -not (Get-Window "*$place*") } | Out-Null
+    }
+    Assert (Test-Path "$Projects\Faerie\library\assets.sqlite") 'the project has its library'
+
     Press $Hub 'Ironwood'
     Wait-For 'Ironwood to be current' { (Get-Active) -eq 'Ironwood' } | Out-Null
     Press $Hub 'Open Art Studio'

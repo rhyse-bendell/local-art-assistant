@@ -62,6 +62,7 @@ class FakeComfy:
         self.prompts, self.uploads, self.forgotten = {}, {}, []
         self.delay, self.error, self.reject = 0.0, None, None
         self.interrupted = set()
+        self.lora_dir = None
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -83,6 +84,8 @@ class FakeComfy:
                                 "devices": [{"name": "fake gpu", "type": "cuda", "vram_total": 12 * 2**30}]})
                 elif url.path == "/models/checkpoints":
                     self.reply(fake.checkpoints)
+                elif url.path == "/models/loras":
+                    self.reply([f.name for f in fake.lora_dir.glob("*.safetensors")] if fake.lora_dir else [])
                 elif url.path.startswith("/object_info/"):
                     self.reply({url.path.rsplit("/", 1)[1]: {}})
                 elif url.path == "/queue":

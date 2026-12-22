@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from hub_helpers import DRIVER, legacy_copy, snapshot
+from test_library import pictures
 from PySide6.QtCore import QLockFile
 
 from app import paths
@@ -15,6 +16,7 @@ from app.core.metadata import read_json
 from app.core.projects import CANCELED, COMPLETED, INTERRUPTED, Project
 from hub.main_window import HubWindow
 from hub.project_registry import Registry
+from hub.workspace_launcher import LIBRARY, TRAINING
 
 
 @pytest.fixture
@@ -122,6 +124,36 @@ def test_project_open_elsewhere_leads_back_to_the_hub(qtbot, hub, tmp_path):
     assert "already open in another" in seen["warned"][0] and not seen["hub_was_hidden"]
     assert snapshot(folder) == before and not hub.message.isVisible()
     lock.unlock()
+
+
+def test_library_training_studio_and_a_crash_in_it(qtbot, hub, tmp_path):
+    """L06, T03: the shared catalog is the same from each window, and photos reach Art Studio through the Library."""
+    legacy_copy(tmp_path / "faerie")
+    entry = hub.registry.register(tmp_path / "faerie")
+    hub.registry.activate(entry.hub_project_id)
+    hub.refresh()
+    photos = pictures(tmp_path / "my photos", 5)
+    def visit_place(place, scenario):
+        file = tmp_path / f"{scenario}.json"
+        hub.launcher.command = (str(Path(__file__).with_name("drive_workspace.py")), scenario, str(file), str(photos[0].parent))
+        qtbot.waitUntil(hub.workspace_buttons[place].isEnabled, timeout=10000)
+        hub.workspace_buttons[place].click()
+        qtbot.waitUntil(lambda: hub.launcher.running, timeout=5000)
+        qtbot.waitUntil(lambda: not hub.launcher.running and hub.isVisible(), timeout=60000)
+        qtbot.waitUntil(hub.workspace_buttons[place].isEnabled, timeout=10000)
+        return json.loads(file.read_text("utf-8")) if file.exists() else None
+
+    seen = visit_place(LIBRARY, "library")
+    assert seen["listed"] == 5 and not seen["warned"] and seen["leave"] == "← Return to Hub"
+    assert "Copy 2 photos" in seen["asked"][0]
+    assert len(Project.open(entry.folder).images) == 4
+    assert visit_place(TRAINING, "training-crash") is None
+    assert "Training Studio stopped unexpectedly" in hub.message_text.text()
+    seen = visit_place(TRAINING, "training")
+    assert seen["found"] == ["Faerie", 9]          # work done before the crash is still there (4 + 5 photos)
+    assert seen["versions"] == 1 and not seen["warned"], seen
+    assert "Datasets: 1" in hub.details.text()
+    hub.close()
 
 
 def test_hub_follows_a_project_change_made_inside_art_studio(qtbot, hub, tmp_path):

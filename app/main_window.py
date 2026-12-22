@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QC
                                QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
+from shared import lora_registry
+
 from . import APP_NAME, styles
 from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
@@ -376,6 +378,7 @@ class MainWindow(QMainWindow):
         self._file_log.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         logging.getLogger("app").addHandler(self._file_log)
         self.settings.remember_project(project.folder)
+        self.controls.set_loras(lora_registry.available(project.folder))
         if project.data["ui_state"]:
             saved_oil = project.data["ui_state"].get("oil", {})
             if "stroke_size" not in saved_oil:   # saved before the brushstroke painter existed
@@ -642,7 +645,8 @@ class MainWindow(QMainWindow):
         """A few words that tell similar results apart in the history lists."""
         params = run.data["parameters"]
         if "ai" in params:
-            return f"change {params['ai']['denoise']:.2f}"
+            lora = params["ai"].get("lora")
+            return f"change {params['ai']['denoise']:.2f}" + (f", {lora['name']} {lora['strength']:.2f}" if lora else "")
         if run.data["style"] == styles.STENCIL:
             return params["detail"]
         if params.get("technique") == "strokes":

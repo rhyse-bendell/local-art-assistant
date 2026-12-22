@@ -30,5 +30,23 @@
       "license": "CreativeML Open RAIL++-M",
       "license_url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
     }
-  ]
+  ],
+  "trainer": {
+    "title": "sd-scripts, a local LoRA trainer by kohya-ss",
+    "version": "0.13.1",
+    "commit": "88ff6b5391e89822d0463df8769591273d0d28b1",
+    "license": "Apache-2.0",
+    "license_url": "https://github.com/kohya-ss/sd-scripts/blob/v0.13.1/LICENSE.md",
+    "page": "https://github.com/kohya-ss/sd-scripts",
+    "url": "https://github.com/kohya-ss/sd-scripts/archive/88ff6b5391e89822d0463df8769591273d0d28b1.zip",
+    "bytes": 6875284,
+    "sha256": "1b5226307ea8d42148e05dd804c33b8d46f2897be596e55ae59e966060a34302",
+    "requirements": "config/trainer-requirements-lock.txt",
+    "pytorch": {
+      "version": "2.16.0",
+      "license": "BSD-3-Clause",
+      "license_url": "https://github.com/pytorch/pytorch/blob/v2.16.0/LICENSE",
+      "wheels": []
+    }
+  }
 }

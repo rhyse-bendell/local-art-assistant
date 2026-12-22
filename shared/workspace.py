@@ -192,7 +192,7 @@ class WorkspaceWindow(QMainWindow):
 
 def run(window_class, module: str, log_name: str) -> int:
     parser = argparse.ArgumentParser(prog=f"python -m {module}", description=f"{APP_NAME}: {window_class.title}")
-    parser.add_argument("project", help="project folder")
+    parser.add_argument("project", nargs="?", help="project folder (default: the one used last)")
     parser.add_argument("--from-hub", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -213,8 +213,12 @@ def run(window_class, module: str, log_name: str) -> int:
         QMessageBox.critical(None, APP_NAME, f"Something went wrong: {value}\n\nDetails are in {log_file}")
 
     sys.excepthook = report
+    folder = args.project or next(iter(Settings.load().recent_projects), None)
+    if not folder:
+        QMessageBox.information(None, APP_NAME, "There's no project yet. Double-click scripts\\Start_Art_Lab.bat to make one.")
+        return hub_link.EXIT_NOT_OPENED
     try:
-        window = window_class(args.project, from_hub=args.from_hub)
+        window = window_class(folder, from_hub=args.from_hub)
     except (CatalogError, HubError) as exc:
         QMessageBox.warning(None, f"Can't open {window_class.title}", str(exc))
         return hub_link.EXIT_NOT_OPENED

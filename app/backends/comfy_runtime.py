@@ -2,6 +2,7 @@
 
 import logging
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -83,6 +84,11 @@ class ComfyRuntime:
         return paths.runtime_dir() / "comfyui_io"
 
     @property
+    def lora_dir(self) -> Path:
+        """Our ComfyUI looks for LoRAs here too. A LoRA is only here while it's being used."""
+        return paths.runtime_dir() / "comfyui_loras"
+
+    @property
     def _pid_file(self) -> Path:
         return paths.runtime_dir() / "comfyui_owned.json"
 
@@ -102,7 +108,8 @@ class ComfyRuntime:
                 "--disable-auto-launch", "--offline", "--disable-all-custom-nodes", "--disable-metadata",
                 "--input-directory", str(self.io_dir / "input"),
                 "--output-directory", str(self.io_dir / "output"),
-                "--temp-directory", str(self.io_dir)]
+                "--temp-directory", str(self.io_dir),
+                "--extra-model-paths-config", str(self.lora_dir / "folders.yaml")]
         if self.settings.comfy_cpu:
             args.append("--cpu")
         elif self.settings.comfy_low_vram:
@@ -191,6 +198,10 @@ class ComfyRuntime:
                 install = self.installation()
                 for sub in ("input", "output"):
                     (self.io_dir / sub).mkdir(parents=True, exist_ok=True)
+                self.lora_dir.mkdir(parents=True, exist_ok=True)
+                # JSON is valid YAML, and it takes care of odd characters in the path.
+                atomic_write_json(self.lora_dir / "folders.yaml", {
+                    "faerie_art_lab": {"base_path": str(self.lora_dir), "loras": "."}})
                 command = self.command(install)
                 env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
                 env.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
@@ -243,6 +254,31 @@ class ComfyRuntime:
         else:
             return
         self._pid_file.unlink(missing_ok=True)
+
+    def stage_lora(self, file: Path, model_id: str, client: ComfyClient) -> str:
+        """Let ComfyUI see this one LoRA. Returns the name it goes by there."""
+        if not self.owned:
+            raise ComfyError("This ComfyUI was started outside Faerie Art Lab, so it can't be given a LoRA. Close it and "
+                             "let Faerie Art Lab start its own, or set the LoRA to None.")
+        self.lora_dir.mkdir(parents=True, exist_ok=True)
+        for old in self.lora_dir.glob("*.safetensors"):
+            self.unstage_lora(old.name)
+        name = f"{model_id}.safetensors"
+        target = self.lora_dir / name
+        if not target.exists():
+            try:
+                os.link(file, target)       # the same file under a second name: no copy, no space
+            except OSError:
+                shutil.copyfile(file, target)
+        if name not in client.loras():
+            raise ComfyError("The AI engine can't see the LoRA yet. Close Faerie Art Lab, open it again and try once more.")
+        return name
+
+    def unstage_lora(self, name: str) -> None:
+        try:
+            (self.lora_dir / name).unlink(missing_ok=True)
+        except OSError:
+            pass        # ComfyUI may still have it open; it goes next time
 
     def remove_staged(self, uploaded: str, output: dict | None) -> None:
         """Delete the temporary copies inside our own ComfyUI folders. External servers are left alone."""

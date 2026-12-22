@@ -12,9 +12,11 @@ from shared.workspace import WorkspaceWindow
 
 from . import datasets
 from .curate import CuratePage
+from .results import EvaluatePage, ModelsPage
+from .train_page import TrainPage
 
-PHOTOS, TAGS, DATASET = range(3)
-STEPS = ("Photo Library", "Tag & Caption", "Dataset")
+PHOTOS, TAGS, DATASET, TRAIN, EVALUATE, MODELS = range(6)
+STEPS = ("Photo Library", "Tag & Caption", "Dataset", "Train", "Evaluate", "Model Library")
 LAST_DATASET = "training_last_dataset"
 
 
@@ -40,8 +42,13 @@ class TrainingWindow(PhotoAdder, WorkspaceWindow):
         self.new_button.clicked.connect(lambda _c=False: self.new_dataset_dialog())
 
         self.curate = CuratePage(self)
+        self.train = TrainPage(self)
+        self.evaluate = EvaluatePage(self, self.train.adapter)
+        self.models = ModelsPage(self)
+        self.close_after_training = False
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.curate)
+        for page in (self.curate, self.train, self.evaluate, self.models):
+            self.pages.addWidget(page)
 
         middle = QWidget()
         layout = QVBoxLayout(middle)
@@ -64,6 +71,7 @@ class TrainingWindow(PhotoAdder, WorkspaceWindow):
             QTimer.singleShot(0, lambda: self.warn("Library rebuilt", self.catalog.problem))
         self.reload()
         self.refresh()
+        self.train.check_environment()
 
     # ---- datasets ------------------------------------------------------------------
 
@@ -106,6 +114,18 @@ class TrainingWindow(PhotoAdder, WorkspaceWindow):
         self.pages.setCurrentIndex(max(0, step - DATASET))
         if step <= DATASET:
             self.curate.show_step(step)
+        else:
+            self.pages.currentWidget().reload()
+
+    def show_results(self, run: dict):
+        self.steps.setCurrentIndex(EVALUATE)
+        self.evaluate.reload(run["training_run_id"])
+
+    def training_ended(self, run: dict):
+        if self.close_after_training:
+            self.close()
+        else:
+            self.note(f"{run['name']}: {run['status']}.")
 
     def refresh(self):
         self.run_task("Updating the photo list", lambda task: analysis.refresh(task.catalog, task.progress, task.check),
@@ -115,6 +135,8 @@ class TrainingWindow(PhotoAdder, WorkspaceWindow):
     def reload(self):
         if not self.is_closed:
             self.curate.reload()
+            if self.pages.currentWidget() is not self.curate:
+                self.pages.currentWidget().reload()
 
     # ---- undo ----------------------------------------------------------------------
 
@@ -137,6 +159,9 @@ class TrainingWindow(PhotoAdder, WorkspaceWindow):
         self.undo_action.setToolTip(f"Undo: {self._undo[-1][0]}" if self._undo else "Nothing to undo")
 
     # ---- closing -------------------------------------------------------------------
+
+    def may_close(self) -> bool:
+        return self.train.may_close()
 
     def closeEvent(self, event):
         if not self.is_closed:

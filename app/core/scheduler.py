@@ -6,6 +6,8 @@ import queue
 import threading
 from collections.abc import Callable
 
+from shared.catalog import CatalogError
+
 from ..backends.comfy_client import ComfyCanceled, ComfyError
 from ..backends.comfy_runtime import ComfyRuntime
 from .imaging import ImageError
@@ -98,7 +100,7 @@ class RunScheduler:
             run.log("Canceled")
             run.update(status=CANCELED, stage="Canceled", completed_at=now_iso())
         except Exception as exc:
-            expected = isinstance(exc, (ComfyError, ImageError, ValueError, OSError))
+            expected = isinstance(exc, (ComfyError, CatalogError, ImageError, ValueError, OSError))
             (log.warning if expected else log.exception)("Run %s failed: %s", run.id, exc)
             message = _readable(exc)
             try:

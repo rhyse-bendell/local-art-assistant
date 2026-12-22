@@ -6,17 +6,21 @@ import logging
 import platform
 import random
 from dataclasses import dataclass, field
-from threading import Event, Lock
+from pathlib import Path
+from threading import Event
 
 import cv2
 import numpy as np
 
-from .. import paths, styles
-from ..backends.comfy_client import ComfyError, build_workflow
+from shared import lora_registry
+
+from .. import styles
+from ..backends.comfy_client import ComfyError, add_lora, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
 from ..pipelines import oil, painter, stencil
 from . import imaging
-from .metadata import atomic_write_bytes, atomic_write_json, read_json, sha256_file
+from .gpu_lock import training_is_running
+from .metadata import atomic_write_bytes, atomic_write_json, cached_sha256, sha256_file
 from .projects import Project, Run
 
 log = logging.getLogger(__name__)
@@ -36,6 +40,7 @@ class AIParams:
     negative: str = ""             # empty: the style's preset
     cfg: float = 7.0               # how strictly to follow the prompt
     from_strokes: bool = False     # paintings: start from the brushstroke version, not the bare photo
+    lora: dict | None = None       # model_id, name and strength
 
     def __post_init__(self):
         if not 0.05 <= self.denoise <= 1:
@@ -46,6 +51,8 @@ class AIParams:
             raise ValueError("Prompt strength must be between 1 and 20.")
         if self.max_side not in (768, 1024):
             raise ValueError("The AI size must be 768 or 1024.")
+        if self.lora is not None and not (self.lora.get("model_id") and 0 <= self.lora.get("strength", -1) <= 2):
+            raise ValueError("The LoRA's strength must be between 0 and 2.")
 
 
 @dataclass
@@ -173,9 +180,17 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     preset = styles.AI_PRESETS[style]
     params = dict(run.data["parameters"])
     ai = AIParams(**params.pop("ai"))
+    if training_is_running():
+        raise ComfyError("A LoRA is being trained on the graphics card. Wait until it's done, or stop it in Training Studio.")
     status = runtime.status()
     if not status.ready:
         raise ComfyError(status.message)
+    lora = None
+    if ai.lora:      # everything about it is checked here, before the graphics card has anything to do
+        job.stage("Checking the LoRA")
+        checkpoint = checkpoint_file(runtime, status.checkpoint)
+        lora = lora_registry.find(job.project.folder, ai.lora["model_id"], ai.lora["name"],
+                                  lora_registry.checkpoint_family(checkpoint) if checkpoint else lora_registry.SDXL)
 
     rgb = imaging.load_rgb(source, ai.max_side)
     grow = ai.max_side / max(rgb.shape[:2])
@@ -190,14 +205,22 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
 
     seed = ai.seed if ai.seed is not None else random.randrange(MAX_SEED)
     positive = styles.assemble_prompt(style, run.data["user_guidance"], run.data.get("subject", ""))
+    if lora and lora.trigger_word and lora.trigger_word not in positive:
+        positive = f"{lora.trigger_word}, {positive}"
     negative = ai.negative.strip() or preset["negative"]
     client = runtime.client()
-    uploaded = output = prompt_id = None
+    uploaded = output = prompt_id = staged_lora = None
     try:
         uploaded = client.upload_image(f"{run.id}.png", imaging.encode(staged))
         workflow = build_workflow(preset["workflow"], checkpoint=status.checkpoint, image=uploaded,
                                   positive=positive, negative=negative, seed=seed, steps=ai.steps,
                                   denoise=ai.denoise, cfg=ai.cfg)
+        if lora:
+            staged_lora = runtime.stage_lora(lora.file, lora.model_id, client)
+            workflow = add_lora(workflow, staged_lora, ai.lora["strength"])
+            run.data["parameters"]["ai"]["lora"] = {
+                **ai.lora, "family": lora.family, "sha256": lora.sha256, "trigger_word": lora.trigger_word,
+                "from_project": lora.project or None}
         sampler = workflow["6"]["inputs"]
         atomic_write_json(run.path("workflow_api.json"), workflow, durable=False)
         run.update(
@@ -217,6 +240,8 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         data, output = client.fetch_output(entry)
     finally:
         _tidy(client, runtime, prompt_id, uploaded, output)
+        if staged_lora:
+            runtime.unstage_lora(staged_lora)
         client.close()
 
     raw_path = run.path("outputs/ai_raw.png")
@@ -249,26 +274,13 @@ def _tidy(client, runtime, prompt_id, uploaded, output) -> None:
         log.info("Temporary ComfyUI files were not cleaned up: %s", exc)
 
 
-_hash_lock = Lock()
-
-
 def checkpoint_hash(runtime: ComfyRuntime, name: str) -> str | None:
-    """SHA-256 of the model file, computed once and cached. None if the file isn't ours to read."""
+    """SHA-256 of the model file. None if the file isn't ours to read."""
+    file = checkpoint_file(runtime, name)
+    return cached_sha256(file) if file and runtime.owned else None
+
+
+def checkpoint_file(runtime: ComfyRuntime, name: str) -> Path | None:
     install = runtime.installation()
-    if install is None or not runtime.owned:
-        return None
-    path = install.checkpoints_dir / name.replace("\\", "/")
-    if not path.is_file():
-        return None
-    info = path.stat()
-    key = f"{path}|{info.st_size}|{int(info.st_mtime)}"
-    cache_path = paths.runtime_dir() / "models" / "checksums.json"
-    with _hash_lock:
-        try:
-            cache = read_json(cache_path)
-        except (OSError, ValueError):
-            cache = {}
-        if key not in cache:
-            cache[key] = sha256_file(path)
-            atomic_write_json(cache_path, cache)
-        return cache[key]
+    file = install and install.checkpoints_dir / name.replace("\\", "/")
+    return file if file and file.is_file() else None

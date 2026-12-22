@@ -53,6 +53,19 @@ def build_workflow(template_name: str, **values) -> dict:
     return workflow
 
 
+def add_lora(workflow: dict, file_name: str, strength: float) -> dict:
+    """Put a LoRA between the model and everything that uses it. Without this call the workflow is as it always was."""
+    model = BINDINGS["checkpoint"][0]
+    for node in workflow.values():
+        for field, value in node["inputs"].items():
+            if value in ([model, 0], [model, 1]):       # the model and its text reader, not its picture coder
+                node["inputs"][field] = ["lora", value[1]]
+    workflow["lora"] = {"class_type": "LoraLoader", "_meta": {"title": "LoRA"}, "inputs": {
+        "model": [model, 0], "clip": [model, 1], "lora_name": file_name, "strength_model": strength,
+        "strength_clip": strength}}
+    return workflow
+
+
 class ComfyClient:
     def __init__(self, port: int = 8188, host: str = "127.0.0.1", transport=None):
         if not ipaddress.ip_address(host).is_loopback:
@@ -96,6 +109,9 @@ class ComfyClient:
     def checkpoints(self) -> list[str]:
         return list(self._json("GET", "/models/checkpoints"))
 
+    def loras(self) -> list[str]:
+        return list(self._json("GET", "/models/loras"))
+
     def missing_nodes(self) -> list[str]:
         return [n for n in REQUIRED_NODES if n not in self._json("GET", f"/object_info/{n}")]
 
@@ -124,6 +140,9 @@ class ComfyClient:
             if any(item[1] == prompt_id for item in queue.get(key, [])):
                 return name
         return "absent"
+
+    def busy(self) -> bool:
+        return bool(self._json("GET", "/queue").get("queue_running"))
 
     def wait(self, prompt_id: str, canceled: Callable[[], bool] = lambda: False,
              timeout: float = 3600, poll: float = 0.5) -> dict:
