@@ -79,6 +79,8 @@ class AssetModel(QAbstractListModel):
             return f"{asset['name']}\n{asset['path']}"
         if role == Qt.ItemDataRole.DecorationRole:
             return self._picture(asset)
+        if role == Qt.ItemDataRole.SizeHintRole:
+            return QSize(CELL + 14, CELL + 42)      # room for two lines, also while the first cell has only one
         if role == Qt.ItemDataRole.UserRole:
             return asset["asset_id"]
         return None

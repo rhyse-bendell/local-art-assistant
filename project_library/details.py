@@ -3,13 +3,10 @@
 import json
 
 from shared.catalog import MANAGED, MISSING, OK, PHOTO, REFERENCE, Catalog
+from shared.workspace import when
 
 ROLES_FROM = {"derived_from": "Made from", "copy_of": "Copy of"}
 ROLES_TO = {"derived_from": "Used to make", "copy_of": "Copied into Art Studio as"}
-
-
-def when(text) -> str:
-    return text[:16].replace("T", " ") if text else "unknown"
 
 
 def describe(catalog: Catalog, asset: dict) -> list[tuple[str, str]]:

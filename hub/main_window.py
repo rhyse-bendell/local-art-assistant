@@ -18,13 +18,11 @@ from app.widgets.dialogs import NewProjectDialog, OpenProjectDialog, show_in_fil
 from .dialogs import HelpDialog, HubSettingsDialog, ManageDialog
 from .project_registry import COPY, MOVED, Entry, NeedsDecision, Registry
 from .project_summary import OK, HubError, Summary, summarize
-from .workspace_launcher import ART, LIBRARY, Result, Workspace, WorkspaceLauncher
+from .workspace_launcher import ART, LIBRARY, TRAINING, Result, Workspace, WorkspaceLauncher
 
 log = logging.getLogger(__name__)
 RECENT = 6
 PLANNED = (
-    ("Training Studio", "Sort and tag photos, prepare datasets and train LoRAs.", "Coming later",
-     "Not built yet. Training will need an NVIDIA graphics card; sorting and tagging won't."),
     ("Dreamscape Studio", "A creative world built from your art.", "Planned", "An idea for the future. Nothing to open yet."),
 )
 
@@ -173,7 +171,11 @@ class HubWindow(QMainWindow):
         self.library_button.setMinimumHeight(38)
         grid.addWidget(self._card("Project Library", "Browse photos and results, and see where each one came from.",
                                   self.library_button), 0, 1)
-        self.workspace_buttons = {ART: self.art_button, LIBRARY: self.library_button}
+        self.training_button = self._button("Open Training Studio", lambda: self.open_workspace(TRAINING))
+        self.training_button.setMinimumHeight(38)
+        grid.addWidget(self._card("Training Studio", "Sort, tag and caption photos, make datasets and train LoRAs. "
+                                  "Only training itself needs an NVIDIA graphics card.", self.training_button), 1, 0)
+        self.workspace_buttons = {ART: self.art_button, LIBRARY: self.library_button, TRAINING: self.training_button}
         self.planned_buttons = []
         for index, (title, text, state, tip) in enumerate(PLANNED, len(self.workspace_buttons)):
             button = QPushButton(state, enabled=False)
@@ -325,7 +327,7 @@ class HubWindow(QMainWindow):
                             (summary.photos_missing, "photo files missing")):
             if count:
                 parts.append(f"{count} {text}")
-        return f"{active.folder}\n{'     '.join(parts)}\nDatasets and LoRAs: not available yet"
+        return f"{active.folder}\n{'     '.join(parts)}\n{summary.studio_line}"
 
     def changeEvent(self, event):
         super().changeEvent(event)

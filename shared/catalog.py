@@ -124,7 +124,7 @@ class Catalog:
             self._open()
         except OSError as exc:
             raise CatalogError(f"The project's library can't be created: {exc}") from exc
-        self.project_id = self._meta("project_id") or self._claim()
+        self.project_id = self.get_meta("project_id") or self._claim()
 
     def _open(self):
         self.db = sqlite3.connect(self.file, timeout=20, isolation_level=None)
@@ -172,9 +172,12 @@ class Catalog:
         except (OSError, ValueError, KeyError, TypeError):
             project_id = f"art-studio:{self.manifest['project_id']}"
         self.db.execute("INSERT OR IGNORE INTO meta VALUES ('project_id', ?)", (project_id,))
-        return self._meta("project_id")
+        return self.get_meta("project_id")
 
-    def _meta(self, key):
+    def set_meta(self, key: str, value: str):
+        self.db.execute("INSERT INTO meta VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value", (key, value))
+
+    def get_meta(self, key: str):
         row = self.db.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
         return row[0] if row else None
 

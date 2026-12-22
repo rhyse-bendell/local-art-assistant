@@ -23,6 +23,10 @@ from .catalog import Catalog, CatalogError
 log = logging.getLogger(__name__)
 
 
+def when(text: str | None) -> str:
+    return text[:16].replace("T", " ") if text else "unknown"     # saved in local time
+
+
 class Stopped(Exception):
     pass
 

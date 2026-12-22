@@ -4,7 +4,9 @@ Project.open is deliberately not used: it marks unfinished runs as interrupted, 
 the workspace that has the project open may do.
 """
 
+import sqlite3
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,12 @@ class Summary:
     completed: int = 0
     unfinished: int = 0       # queued or running when last saved
     unreadable: int = 0
+    datasets: int = 0
+    loras: int = 0
+
+    @property
+    def studio_line(self) -> str:
+        return f"Datasets: {self.datasets}     LoRAs: {self.loras}"
 
 
 def read_manifest(folder: Path) -> dict:
@@ -64,4 +72,16 @@ def summarize(folder: Path) -> Summary:
         except (ValueError, KeyError, TypeError, OSError):
             statuses["unreadable"] += 1
     return Summary(OK, "", data["display_name"], len(data["images"]), missing, statuses[COMPLETED],
-                   statuses[QUEUED] + statuses[RUNNING], statuses["unreadable"])
+                   statuses[QUEUED] + statuses[RUNNING], statuses["unreadable"], *_catalog_counts(folder))
+
+
+def _catalog_counts(folder: Path) -> tuple[int, int]:
+    file = folder / "library" / "assets.sqlite"
+    if not file.is_file():
+        return 0, 0
+    try:
+        with closing(sqlite3.connect(f"{file.resolve().as_uri()}?mode=ro", uri=True, timeout=1)) as db:
+            return (db.execute("SELECT COUNT(*) FROM datasets").fetchone()[0],
+                    db.execute("SELECT COUNT(*) FROM models").fetchone()[0])
+    except sqlite3.Error:
+        return 0, 0    # the workspaces explain what's wrong with it
