@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "run_id": "20261222T184320Z_d6c722_classical_oil_f6fa",
+  "source_image_id": "d6c722",
+  "source_sha256": "37f4f2636e87c5b6e3d6285062fbfe96ad3aea6c3d3094f9a97e3cbb01b15273",
+  "style": "oil",
+  "method": "classical",
+  "status": "completed",
+  "stage": "Complete",
+  "created_at": "2026-12-22T18:43:20+00:00",
+  "completed_at": "2026-12-22T18:43:30+00:00",
+  "user_guidance": "soft light",
+  "subject": "",
+  "effective_prompt": null,
+  "parameters": {
+    "stroke_size": 32,
+    "stroke_length": 50,
+    "detail": 54,
+    "looseness": 30,
+    "color_variation": 35,
+    "colored_light": 35,
+    "paint_thickness": 45,
+    "bristles": 25,
+    "canvas_texture": 20,
+    "brightness": 10,
+    "vibrance": 20,
+    "contrast": 0,
+    "technique": "strokes",
+    "brush": "medium"
+  },
+  "backend": {
+    "name": "opencv",
+    "version": "5.1.0",
+    "python": "3.12.3"
+  },
+  "artifacts": [
+    "outputs/oil_paint_effect.png",
+    "intermediates/color_plan.png",
+    "intermediates/first_layer.png"
+  ],
+  "primary_artifact": "outputs/oil_paint_effect.png",
+  "warnings": {},
+  "error": null,
+  "started_at": "2026-12-22T18:43:21+00:00",
+  "output_size": {
+    "pixels": [
+      2000,
+      1330
+    ],
+    "source_pixels": [
+      200,
+      133
+    ],
+    "reduced_from_source": false
+  }
+}

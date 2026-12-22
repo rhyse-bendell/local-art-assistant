@@ -36,15 +36,28 @@ jobs:
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Validate_Install.ps1
           exit $LASTEXITCODE
-      - name: Start the app with the launcher
+      - name: Walk through the Hub with the real launcher, buttons and windows
         shell: powershell
         run: |
-          cmd /c scripts\Start_Art_Lab.bat
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\windows_hub_walkthrough.ps1 -Screenshots walkthrough
+          $code = $LASTEXITCODE
+          Get-Content runtime\logs\*.log
+          exit $code
+      - name: Start Art Studio without the Hub
+        shell: powershell
+        run: |
+          cmd /c scripts\Start_Art_Studio.bat
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Start-Sleep -Seconds 12
           $app = Get-Process pythonw -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }
           if (-not $app) { Get-Content runtime\logs\*.log; Write-Host 'No app window'; exit 1 }
           Write-Host "Window: $($app.MainWindowTitle)"
+          if ($app.MainWindowTitle -notlike 'Art Studio*') { exit 1 }
           $app.CloseMainWindow() | Out-Null
           if (-not $app.WaitForExit(20000)) { Write-Host 'The app did not close'; exit 1 }
-          Get-Content runtime\logs\*.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walkthrough
+          path: walkthrough
+          if-no-files-found: ignore

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "run_id": "20261222T184320Z_d6c722_classical_stencil_716a",
+  "source_image_id": "d6c722",
+  "source_sha256": "37f4f2636e87c5b6e3d6285062fbfe96ad3aea6c3d3094f9a97e3cbb01b15273",
+  "style": "stencil",
+  "method": "classical",
+  "status": "completed",
+  "stage": "Complete",
+  "created_at": "2026-12-22T18:43:20+00:00",
+  "completed_at": "2026-12-22T18:43:21+00:00",
+  "user_guidance": "",
+  "subject": "",
+  "effective_prompt": null,
+  "parameters": {
+    "detail": "balanced",
+    "edge_sensitivity": 50,
+    "stroke_mm": 1.0,
+    "width_mm": 76.2,
+    "min_detail_mm": 1.0,
+    "islands": "bridge",
+    "background": "transparent",
+    "cut_safe": true
+  },
+  "backend": {
+    "name": "opencv",
+    "version": "5.1.0",
+    "python": "3.12.3"
+  },
+  "artifacts": [
+    "outputs/line_art.png",
+    "outputs/stencil_cut_safe.png",
+    "outputs/stencil_cut_safe.svg",
+    "outputs/stencil_cut_safe_transparent.png",
+    "intermediates/edges.png",
+    "intermediates/grayscale.png",
+    "intermediates/islands_overlay.png",
+    "intermediates/shadows.png"
+  ],
+  "primary_artifact": "outputs/stencil_cut_safe.png",
+  "warnings": {
+    "enclosed_islands_found": 4,
+    "enclosed_islands_removed": 3,
+    "island_bridges_added": 1,
+    "island_area_mm2": 40.16,
+    "small_features_before_cleanup": 34,
+    "small_features": 0,
+    "thin_material_filled_mm2": 16.66,
+    "svg_match": 0.9885
+  },
+  "error": null,
+  "started_at": "2026-12-22T18:43:20+00:00",
+  "output_size": {
+    "width_mm": 76.2,
+    "height_mm": 50.673,
+    "pixels": [
+      1600,
+      1064
+    ],
+    "dpi": 533.33,
+    "artwork_mm": [
+      76.19,
+      50.66
+    ]
+  }
+}

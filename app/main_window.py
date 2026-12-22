@@ -8,7 +8,7 @@ from PySide6.QtCore import QByteArray, QLockFile, QObject, QRunnable, Qt, QThrea
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QHBoxLayout,
                                QHeaderView, QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
-                               QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
+                               QSizePolicy, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
 from . import APP_NAME, styles
@@ -60,8 +60,12 @@ class _Task(QRunnable):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: Settings | None = None):
+    project_opened = Signal(str)     # folder
+    closed = Signal()                # everything is saved and the project is released
+
+    def __init__(self, settings: Settings | None = None, from_hub: bool = False):
         super().__init__()
+        self.from_hub = from_hub
         self.settings = settings or Settings.load()
         self.project: Project | None = None
         self._project_lock: QLockFile | None = None
@@ -101,6 +105,13 @@ class MainWindow(QMainWindow):
         bar.setObjectName("main")
         bar.setMovable(False)
         self.actions_by_name = {}
+        leave = QAction("← Return to Hub" if self.from_hub else "Close Art Studio", self)
+        leave.setToolTip("Save, close Art Studio and go back to the Hub" if self.from_hub
+                         else "Save and close. Art Studio was started without the Hub.")
+        leave.triggered.connect(lambda _checked=False: self.close())
+        bar.addAction(leave)
+        bar.addSeparator()
+        self.actions_by_name["leave"] = leave
         for name, text, key, handler in (
                 ("new", "New", QKeySequence.StandardKey.New, self.new_project_dialog),
                 ("open", "Open", QKeySequence.StandardKey.Open, self.open_project_dialog),
@@ -118,6 +129,12 @@ class MainWindow(QMainWindow):
         recent.setMenu(self.recent_menu)
         self.recent_menu.aboutToShow.connect(self._fill_recent)
         bar.insertWidget(self.actions_by_name["save"], recent)
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        bar.addWidget(spacer)
+        self.context_label = QLabel()
+        self.context_label.setContentsMargins(0, 0, 9, 0)
+        bar.addWidget(self.context_label)
 
         # Left: photos
         left = QWidget()
@@ -370,6 +387,7 @@ class MainWindow(QMainWindow):
                 log.warning("Saved panel settings could not be restored: %s", exc)
         self._show_project()
         self.note(f"Opened {project.name}")
+        self.project_opened.emit(str(project.folder))
         return True
 
     def _close_project(self):
@@ -402,7 +420,8 @@ class MainWindow(QMainWindow):
 
     def _show_project(self):
         project = self.project
-        self.setWindowTitle(f"{project.name} - {APP_NAME}" if project else APP_NAME)
+        self.setWindowTitle(f"{project.name} - Art Studio - {APP_NAME}" if project else f"Art Studio - {APP_NAME}")
+        self.context_label.setText(f"{project.name}  /  Art Studio" if project else "Art Studio")
         self.project_label.setText(project.name if project else "No project open")
         self.gallery.clear()
         self.jobs.setRowCount(0)
@@ -956,3 +975,4 @@ class MainWindow(QMainWindow):
         except OSError as exc:
             log.warning("Settings were not saved: %s", exc)
         event.accept()
+        self.closed.emit()

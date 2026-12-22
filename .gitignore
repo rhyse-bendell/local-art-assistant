@@ -9,3 +9,13 @@ __pycache__/
 *.part
 # Windows double-click logs
 *.log
+# Project data, in case a project is ever kept inside this folder
+hub.json
+.in_use.lock
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/datasets/
+/training/
+/models/
+/library/

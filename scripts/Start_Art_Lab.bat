@@ -1,6 +1,8 @@
 @echo off
 setlocal
 title Faerie Art Lab
+rem Starts the Hub. Start_Art_Studio.bat sets this to app, to skip the Hub.
+if not defined ART_LAB_START set "ART_LAB_START=hub"
 cd /d "%~dp0.."
 
 if exist ".venv\Scripts\pythonw.exe" goto check
@@ -17,7 +19,7 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto broken
 rem The app checks, connects to or starts the AI engine itself, and works without it.
 rem Its messages go to runtime\logs.
-start "" ".venv\Scripts\pythonw.exe" -m app %*
+start "" ".venv\Scripts\pythonw.exe" -m %ART_LAB_START% %*
 exit /b 0
 
 :broken
