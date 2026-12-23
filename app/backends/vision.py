@@ -23,6 +23,7 @@ from .comfy_runtime import ComfyRuntime
 SETUP_HINT = "Close the app and double-click scripts\\Setup_Art_Lab.bat to add it (asked first)."
 NODES = ("CLIPLoader", "TextGenerateV2", "PreviewAny", "SAM3_Detect", "SolidMask", "BatchMasksNode", "MaskToImage")
 MOST_THINGS, MOST_ALIKE = 12, 12
+AROUND = 4               # of one kind in the surroundings: nobody needs every leaf, and each one takes time
 THRESHOLD = 0.5
 
 QUESTION = """Look at this photo for an artist who wants to cut things out of it. Answer with JSON only, on one line, in exactly this form:
@@ -100,22 +101,23 @@ def look_workflow(image: str, model: str) -> dict:
     }
 
 
-def cut_workflow(image: str, size: tuple[int, int], model: str, names: list[str], point: tuple[int, int] | None = None) -> dict:
+def cut_workflow(image: str, size: tuple[int, int], model: str, names: list[str], point: tuple[int, int] | None = None,
+                 around: tuple[str, ...] = ()) -> dict:
     """One search per name, or one for the thing at `point`. Each saves an empty picture, then one per thing found: ComfyUI
-    can't save a batch of none."""
+    can't save a batch of none. Names in `around` are surroundings, which are cut out faster and less finely."""
     flow = {
         "photo": {"class_type": "LoadImage", "inputs": {"image": image}},
         "model": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": model}},
         "none": {"class_type": "SolidMask", "inputs": {"value": 0.0, "width": size[0], "height": size[1]}},
     }
     for number, name in enumerate(names or [""]):
-        find = {"model": ["model", 0], "image": ["photo", 0], "threshold": THRESHOLD, "refine_iterations": 2,
+        find = {"model": ["model", 0], "image": ["photo", 0], "threshold": THRESHOLD, "refine_iterations": 1 if name in around else 2,
                 "individual_masks": True}
         if point:
             find["positive_coords"] = json.dumps([{"x": point[0], "y": point[1]}])
         else:
             flow[f"words{number}"] = {"class_type": "CLIPTextEncode", "inputs": {
-                "text": f"{name}:{MOST_ALIKE}", "clip": ["model", 1]}}
+                "text": f"{name}:{AROUND if name in around else MOST_ALIKE}", "clip": ["model", 1]}}
             find["conditioning"] = [f"words{number}", 0]
         flow |= {
             f"find{number}": {"class_type": "SAM3_Detect", "inputs": find},
@@ -203,13 +205,14 @@ class Vision:
         seen.model = model
         return seen
 
-    def cut_out(self, rgb: np.ndarray, names: list[str] = (), point: tuple[int, int] | None = None) -> list[list[Part]]:
+    def cut_out(self, rgb: np.ndarray, names: list[str] = (), point: tuple[int, int] | None = None,
+                around: tuple[str, ...] = ()) -> list[list[Part]]:
         """For each name, or for the one point, the separate things found, surest first."""
         model = self.models["cut"]
         if not model:
             raise ComfyError(f"The model that cuts things out isn't installed yet. {SETUP_HINT}")
         size = (rgb.shape[1], rgb.shape[0])
-        outputs, pictures = self._run(rgb, lambda image: cut_workflow(image, size, model, list(names), point))
+        outputs, pictures = self._run(rgb, lambda image: cut_workflow(image, size, model, list(names), point, around))
         found = []
         for number in range(len(names) or 1):
             shapes = [np.where(np.asarray(Image.open(io.BytesIO(p)).convert("L")) > 127, 255, 0).astype(np.uint8)

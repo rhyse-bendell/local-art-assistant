@@ -80,6 +80,8 @@ def test_names_are_safe_to_ask_for():
     assert clean_name("girl, in (green) dress:3") == "girl in green dress 3"
     flow = vision.cut_workflow("x", (10, 8), "sam", ["dog's bowl"])
     assert flow["words0"]["inputs"]["text"] == "dog's bowl:12"
+    flow = vision.cut_workflow("x", (10, 8), "sam", ["dog", "leaf"], around=("leaf",))
+    assert flow["words1"]["inputs"]["text"] == "leaf:4"
 
 
 # ---- what is found ---------------------------------------------------------------------

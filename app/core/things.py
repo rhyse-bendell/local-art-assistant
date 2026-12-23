@@ -106,7 +106,7 @@ class Things:
         tell("Looking at the photo…")
         seen = vision.look(rgb)
         tell(f"Cutting out {len(seen.things)} things…")
-        cut = vision.cut_out(rgb, [name for name, _ in seen.things])
+        cut = vision.cut_out(rgb, [name for name, _ in seen.things], around=tuple(n for n, main in seen.things if not main))
         self.clear()
         self.description, self.looked = seen.description, True
         self.models = {"look": seen.model, "cut": vision.models["cut"]}
