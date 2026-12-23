@@ -20,7 +20,7 @@ PRESETS = {
     "small_cricut": ("Cricut-friendly small stencil", {
         "mode": DETAILED, "detail": "simplified", "look": "bold", "cut_safety": "strong", "width_mm": 63.5,
         "interior_detail": 35, "edge_sensitivity": 40, "simplification": 50, "noise_reduction": 50,
-        "stroke_mm": 1.2, "outer_mm": 1.4, "min_detail_mm": 1.5}),
+        "stroke_mm": 0.7, "outer_mm": 0.8, "min_detail_mm": 0.9}),      # the bold look draws these heavier
     "storybook_stencil": ("Storybook stencil", {
         "mode": DETAILED, "detail": "balanced", "look": "storybook", "cut_safety": "moderate", "shadows": 42,
         "interior_detail": 50, "simplification": 45, "outer_mm": 1.4}),
