@@ -116,6 +116,27 @@ def test_one_shape_under_two_names_is_listed_once(settings, project, photo, seen
     assert [t["name"] for t in found.found] == ["fairy", "wings", "stone"]
 
 
+def test_what_a_person_wears_is_picked_with_them(settings, project, photo, seen):
+    """Real answers called a worn backpack surroundings, which left holes in the person."""
+    seen.answer = json.dumps({"things": [{"name": "fairy", "main": True}, {"name": "belt", "main": False}, {"name": "sky", "main": False}]})
+    person = seen.shapes["fairy"][0].copy()
+    belt, sky = np.zeros_like(person), np.zeros_like(person)
+    belt[640:700], sky[:240] = person[640:700], 255
+    person[640:700] = 0
+    sky[person > 0] = 0
+    seen.shapes = {"fairy": [person], "belt": [belt], "sky": [sky]}
+    found = looked(settings, project, photo)
+    assert [(t["name"], t["parts"][0]["picked"]) for t in found.found] == [("fairy", True), ("belt", True), ("sky", False)]
+
+
+def test_specks_are_cleaned_away():
+    mask = np.zeros((400, 400), np.uint8)
+    mask[100:300, 100:300] = 255
+    clean = mask.copy()
+    mask[20:22, 20:22], mask[200:203, 200:203] = 255, 0
+    assert (things._clean(mask) != clean).sum() <= 4
+
+
 def test_calling_it_off_loses_nothing(settings, project, photo, seen):
     looked(settings, project, photo)
     seen.delay = 30

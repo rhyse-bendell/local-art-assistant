@@ -25,7 +25,7 @@ NODES = ("CLIPLoader", "TextGenerateV2", "PreviewAny", "SAM3_Detect", "SolidMask
 MOST_THINGS, MOST_ALIKE = 12, 12
 THRESHOLD = 0.5
 
-QUESTION = """Look at this photo for an artist who wants to cut things out of it. Answer with JSON only, in exactly this form:
+QUESTION = """Look at this photo for an artist who wants to cut things out of it. Answer with JSON only, on one line, in exactly this form:
 {"description": "...", "things": [{"name": "...", "main": true}, {"name": "...", "main": false}]}
 
 description: what the photo shows, in at most 25 plain words.
@@ -34,8 +34,8 @@ things: the separate things that can be seen, at most 10, the most important fir
 If there are several people or animals, give each its own name that tells it from the others. Many small things of one kind get \
 one entry.
 - main: true if it belongs to the subject, the part the photo is about, and false for the surroundings.
-Give things a person wears or holds that reach beyond the body their own entry, such as wings, a hat, a bag or a staff, and \
-mark them main if the person is main. Leave out parts of the body, clothes that fit the body, light and shadows. After the \
+Give things a person wears or holds that reach beyond the body their own entry, such as wings, a hat, a backpack or a staff, and \
+mark them main: true if that person is main. Leave out parts of the body, clothes that fit the body, light and shadows. After the \
 subject, list the larger things around it, such as "tree", "sofa" or "wall"."""
 
 

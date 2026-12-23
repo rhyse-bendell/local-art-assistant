@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from ..backends.vision import Part, Vision, clean_name
-from ..pipelines.drawing import disc
+from ..pipelines.drawing import disc, drop_specks
 from ..pipelines.stencil import PICKED
 from ..pipelines.subject import SubjectError
 from . import imaging, masks
@@ -73,6 +73,7 @@ class Things:
         """Record what was found under a name. Returns its parts; one that is there already isn't added twice."""
         new, all_parts = [], []
         for part in parts:
+            part.mask = _clean(part.mask)
             if (part.mask > 127).mean() < SMALLEST:
                 continue
             twin = next((p for p in self.parts() + new if _overlap(self.shape(p["id"]), part.mask) > SAME), None)
@@ -111,7 +112,16 @@ class Things:
         self.models = {"look": seen.model, "cut": vision.models["cut"]}
         for (name, main), parts in zip(seen.things, cut, strict=True):
             self.add(name, parts, main, "look")
+        self._pick_what_is_worn()
         log.info("Looked at photo %s: %s things listed, %s found", self.image_id, len(seen.things), len(self.found))
+
+    def _pick_what_is_worn(self) -> None:
+        """Things that lie mostly within a picked one, such as a backpack or a cup in the hand, belong to it. Left out, they
+        would leave holes in the person."""
+        picked = [self.shape(p["id"]) for p in self.parts() if p["picked"]]
+        for part in self.parts():
+            if not part["picked"]:
+                part["picked"] = any(_belongs(self.shape(part["id"]), whole) for whole in picked)
 
     def ask(self, vision: Vision, rgb: np.ndarray, words: str) -> list[str]:
         """Find what the user typed, with commas between things. Returns the names that weren't found."""
@@ -151,6 +161,23 @@ class Things:
         self.save()
         return masks.save(self.project, self.image_id, mask, PICKED, things=self.picked_names(), model=self.models.get("cut"),
                           looked_with=self.models.get("look"))
+
+
+def _clean(mask: np.ndarray) -> np.ndarray:
+    """Without the specks and pinholes that SAM leaves along busy edges."""
+    least = mask.size * 0.0001
+    solid = np.where(cv2.medianBlur(mask, 3) > 127, 255, 0).astype(np.uint8)
+    return 255 - drop_specks(255 - drop_specks(solid, least), least)
+
+
+def _belongs(shape: np.ndarray, whole: np.ndarray) -> bool:
+    points = cv2.findNonZero(whole)
+    around = cv2.fillConvexPoly(np.zeros_like(whole), cv2.convexHull(points), 255)
+    if (shape[around > 0] > 127).sum() < 0.6 * (shape > 127).sum():
+        return False
+    outline = cv2.morphologyEx(shape, cv2.MORPH_GRADIENT, disc(3)) > 0
+    touching = outline & (cv2.dilate(whole, disc(max(5, max(shape.shape) / 150))) > 0)
+    return bool(touching.sum() > 0.25 * outline.sum())
 
 
 def _overlap(a: np.ndarray, b: np.ndarray) -> float:
