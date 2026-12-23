@@ -123,7 +123,8 @@ class StencilResult:
 
 def _widen_thin_openings(ink: np.ndarray, min_px: float, shortest: float) -> np.ndarray:
     """Widen openings too narrow to cut; drop fragments shorter than `shortest` times the minimum width."""
-    solid = padded(cv2.MORPH_OPEN, ink, disc(min_px), 0)
+    # A tenth thinner than asked is let through, so that a line drawn at the limit isn't widened here and there.
+    solid = padded(cv2.MORPH_OPEN, ink, disc(min_px * 0.9), 0)
     thin = cv2.subtract(ink, cv2.dilate(solid, disc(3)))
     _, labels, stats, _ = cv2.connectedComponentsWithStats(thin, connectivity=8)
     extent = np.hypot(stats[:, cv2.CC_STAT_WIDTH], stats[:, cv2.CC_STAT_HEIGHT])
