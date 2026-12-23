@@ -6,7 +6,8 @@ from dataclasses import dataclass, fields
 import cv2
 import numpy as np
 
-from . import painter
+from . import painter, scene
+from .stencil import AUTO, SUBJECTS, WHOLE
 
 WORKING_SIDE = 1600
 BRUSH = {"small": 4, "medium": 7, "large": 11}  # neighbourhood radius at the working size
@@ -19,13 +20,24 @@ TECHNIQUES = ("strokes", "oil", "soft")
 class OilParams(painter.PainterParams):
     technique: str = "strokes"  # "strokes", "oil" (cv2.xphoto.oilPainting) or "soft" (cv2.stylization)
     brush: str = "medium"       # brush size of the two filters
+    background_treatment: str = scene.KEEP
+    subject: str = AUTO         # only used when the background is softened or removed
+    softness: int = 60          # of a softened background
 
     def __post_init__(self):
         if self.brush not in BRUSH:
             raise ValueError(f"Unknown brush scale: {self.brush}")
         if self.technique not in TECHNIQUES:
             raise ValueError(f"Unknown technique: {self.technique}")
+        if self.background_treatment not in (scene.KEEP, scene.SOFTEN, scene.REMOVE) or self.subject not in SUBJECTS:
+            raise ValueError("Unknown choice for the background or the subject.")
+        if not 0 <= self.softness <= 100:
+            raise ValueError("Background softness must be between 0 and 100.")
         self.strokes()  # checks the ranges
+
+    @property
+    def needs_mask(self) -> bool:
+        return self.background_treatment != scene.KEEP and self.subject != WHOLE
 
     def strokes(self) -> painter.PainterParams:
         return painter.PainterParams(**{f.name: getattr(self, f.name) for f in fields(painter.PainterParams)})

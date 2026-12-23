@@ -19,18 +19,19 @@ from . import APP_NAME, styles
 from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
-from .core import imaging, masks
+from .core import imaging, masks, things
 from .core.jobs import MAX_SEED, SOURCE_SIDE, Job, JobCanceled, check_parameters
 from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
-from .pipelines import oil, stencil, subject
+from .pipelines import oil, scene, stencil, subject
 from .widgets.controls import SUBJECTS, ControlsPanel, default_stencil
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
 from .widgets.gallery import Gallery
 from .widgets.history import HistoryPanel, SaveChoiceDialog, TargetDialog, summary, title, when
 from .widgets.mask_editor import MaskEditor
+from .widgets.picker import PickDialog
 from .widgets.viewer import CompareView
 
 log = logging.getLogger(__name__)
@@ -305,6 +306,7 @@ class MainWindow(QMainWindow):
         self.controls.saving_changed.connect(self._saving_edited)
         self.controls.choose_target.connect(self.choose_targets)
         self.controls.edit_mask.connect(self.edit_mask)
+        self.controls.pick.connect(self.pick_what_matters)
         self.controls.subject_mode.activated.connect(lambda _i: self._subject_mode_chosen())
         self.results.picked.connect(self.show_run)
         self.results.action.connect(self._result_action)
@@ -687,7 +689,8 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             self.warn("Check the settings", str(exc))
             return 0
-        if style == styles.STENCIL and not self._subjects_ready(image_ids, batches[0][1]["subject"]):
+        masked = style == styles.STENCIL or oil.OilParams(**{k: v for k, v in batches[0][1].items() if k != "ai"}).needs_mask
+        if masked and not self._subjects_ready(image_ids, batches[0][1]["subject"]):
             return 0
         free = health.free_gb(self.project.folder)
         needed = 0.05 * len(image_ids) * len(batches) + 0.5
@@ -703,10 +706,11 @@ class MainWindow(QMainWindow):
             for method, params in batches:
                 for image_id in image_ids:
                     own, extra = params, {"preset": self.controls.preset_name()}
-                    if style == styles.STENCIL:
+                    if masked:
                         own = {**params, "subject": self._subject_for(image_id, params["subject"])}
-                        if own["subject"] == stencil.MANUAL:      # a later correction must not change this run
-                            extra["mask"] = {"mask_id": self.project.image(image_id)["mask_id"]}
+                        mask_id = masks.current_id(self.project, image_id, own["subject"])
+                        if mask_id and own["subject"] in (stencil.MANUAL, stencil.PICKED):
+                            extra["mask"] = {"mask_id": mask_id}      # a later correction must not change this run
                     run = self.project.create_run(image_id, style, method, own, guidance,
                                                   replaces=targets.get((image_id, style, method)), **extra)
                     jobs.append(Job(self.project, run))
@@ -981,7 +985,8 @@ class MainWindow(QMainWindow):
             finally:
                 QApplication.restoreOverrideCursor()
 
-        kinds = {k: SUBJECTS[k].split(",")[0] for k in (stencil.AUTO, stencil.PERSON) if subject.available(k)} | {"empty": "Empty"}
+        kinds = {k: SUBJECTS[k].split(",")[0] for k in (stencil.PICKED, stencil.AUTO, stencil.PERSON)
+                 if (subject.available(k) if k != stencil.PICKED else masks.current_id(project, image_id, k))} | {"empty": "Empty"}
         dialog = MaskEditor(self, info["original_name"], rgb, mask, automatic, kinds, kind, note)
         if self.run_dialog(dialog):
             try:
@@ -993,6 +998,34 @@ class MainWindow(QMainWindow):
             self._subject_mode_chosen()
             self.note("Mask saved. This photo uses it until you choose another subject setting.")
             self._settings_edited()
+
+    def pick_what_matters(self):
+        """Let the AI list what is in the photo, and keep what the user ticks."""
+        image_id = self.gallery.current_id()
+        if not self.project or not image_id:
+            self.warn("No photo yet", "Add a photo first.")
+            return
+        project, info = self.project, self.project.image(image_id)
+        try:
+            rgb = things.photo(project, image_id)
+        except (imaging.ImageError, OSError) as exc:
+            self.warn("Can't open this photo", str(exc))
+            return
+        dialog = PickDialog(self, info["original_name"], rgb, things.Things(project, image_id), self.runtime)
+        if not self.run_dialog(dialog):
+            return
+        try:
+            dialog.things.use()
+        except (OSError, ValueError) as exc:
+            self.warn("Can't save what you picked", str(exc))
+            return
+        if not info.get("description") and dialog.things.description:      # helps the AI keep what is there
+            info["description"] = dialog.things.description
+            self.controls.subject.setText(info["description"])
+        self.controls.choose_subject(stencil.PICKED)
+        self._subject_mode_chosen()
+        self.note(f"This photo keeps: {', '.join(dialog.things.picked_names())}.")
+        self._settings_edited()
 
     def run_dialog(self, dialog) -> bool:
         return bool(dialog.exec())
@@ -1006,6 +1039,8 @@ class MainWindow(QMainWindow):
         """(mask, automatic kind it can be reset to, note) to begin with."""
         chosen = self.controls.subject_mode.currentData()
         kind = chosen if chosen in (stencil.AUTO, stencil.PERSON) else stencil.AUTO
+        if masks.current_id(self.project, image_id, stencil.PICKED) and chosen not in (stencil.AUTO, stencil.PERSON):
+            kind = stencil.PICKED
         saved = masks.load(self.project, image_id, masks.current_id(self.project, image_id, stencil.MANUAL))
         if saved and chosen in (stencil.MANUAL, stencil.WHOLE):
             return self._fit_mask(saved[0], rgb), kind, ""
@@ -1067,7 +1102,12 @@ class MainWindow(QMainWindow):
                 if style == styles.STENCIL:
                     show_drawing(rgb)
                 else:
-                    picture, _ = oil.process(rgb, oil.OilParams(**params), checkpoint, side=900)
+                    settings = oil.OilParams(**params)
+                    mask = masks.get(project, image_id, settings.subject, rgb)[0] if settings.needs_mask else None
+                    rgb, mask = scene.prepare(rgb, mask, settings.background_treatment, settings.softness)
+                    picture, _ = oil.process(rgb, settings, checkpoint, side=900)
+                    if mask is not None and settings.background_treatment == scene.REMOVE:
+                        picture = scene.cut(picture, mask)[0]
                     self.bridge.preview_ready.emit(number, picture, "", "Live preview (not saved)")
             except JobCanceled:
                 pass
@@ -1208,11 +1248,13 @@ class MainWindow(QMainWindow):
             return
         self.gallery.select(run.data["source_image_id"])
         self.controls.restore_run(run.data)
-        if run.data["style"] == styles.STENCIL:
-            info, mask = self.project.image(run.data["source_image_id"]), run.data.get("mask") or {}
+        info, mask = self.project.image(run.data["source_image_id"]), run.data.get("mask") or {}
+        if run.data["style"] == styles.STENCIL or mask:
             info["subject_mode"] = self.controls.subject_mode.currentData()
             if mask.get("kind") == stencil.MANUAL:       # the mask it was made with, even if it was corrected since
                 info["mask_id"] = mask["mask_id"]
+            elif mask.get("kind") == stencil.PICKED:
+                info.setdefault("auto_masks", {})[stencil.PICKED] = mask["mask_id"]
         self.note("The settings of this result are back in the panel.")
 
     def view_run_log(self, run=None):

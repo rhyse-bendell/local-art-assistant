@@ -11,13 +11,15 @@ import numpy as np
 from PIL import Image
 
 from ..pipelines import subject
-from ..pipelines.stencil import MANUAL
+from ..pipelines.stencil import MANUAL, PICKED
 from . import imaging
 from .metadata import atomic_write_bytes, atomic_write_json, new_id, now_iso, read_json, sha256_file
 from .projects import Project
 
 SIDE = 1600            # long side of a stored mask
 _finding = threading.Lock()
+NONE_YET = {MANUAL: "This photo has no mask of its own yet. Choose Edit Mask to make one.",
+            PICKED: "Nothing is picked in this photo yet. Press Pick What Matters, or Process to let the AI decide."}
 
 
 def _file(project: Project, image_id: str, mask_id: str):
@@ -65,11 +67,10 @@ def get(project: Project, image_id: str, kind: str, rgb: np.ndarray | None = Non
 
     `mask_id` asks for one particular version. Raises SubjectError with a readable reason.
     """
-    if mask_id or kind == MANUAL:
+    if mask_id or kind in (MANUAL, PICKED):
         found = load(project, image_id, mask_id or current_id(project, image_id, kind))
         if found is None:
-            raise subject.SubjectError("This photo has no mask of its own yet. Choose Edit Mask to make one." if not mask_id
-                                       else "The mask chosen for this photo is missing or damaged.")
+            raise subject.SubjectError("The mask chosen for this photo is missing or damaged." if mask_id else NONE_YET[kind])
         return found
     with _finding:
         found = load(project, image_id, current_id(project, image_id, kind))

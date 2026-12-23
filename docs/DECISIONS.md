@@ -23,6 +23,15 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - Line art never goes through the cut-safe steps. Turning it into a stencil makes a new result.
 - A mask file never changes. A correction adds a new file, and each result records which one it used.
 
+## Picking what matters
+
+- Two models share the work. Qwen3-VL names what is in the photo and says what the subject is. SAM 3.1 finds each name and gives its exact shape. Neither can do the other's part well.
+- Both run in the ComfyUI that is already there, so Art Studio still needs no PyTorch and there is no second AI engine.
+- Everything listed is cut out at once and stored, so ticking and unticking needs no AI.
+- Setup picks the 8B model for cards with 11 GB or more, and the 4B model otherwise. The app uses the best one it finds.
+- The picked things become an ordinary mask. Stencils, line art, paintings and the mask editor needed no second path.
+- For a painting without background, the subject's own colors are spread past its edge before painting, and the subject is cut out afterwards. Otherwise the old background shows as a fringe.
+
 ## Paintings
 
 - The first version used OpenCV's oil filter, which turns shapes into blobs. It was replaced on 2026-12-22 by a painter that lays three layers of strokes, large to small, following the shapes in the photo. The old filters remain under Advanced.

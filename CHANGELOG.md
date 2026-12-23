@@ -1,5 +1,15 @@
 # Changes
 
+## 0.5.0, 23 December 2026: pick what matters in a photo
+
+**After updating, run `scripts\Setup_Art_Lab.bat` once.** It adds two local AI models, 7 or 12 GB depending on your card, and asks first.
+
+- **Pick What Matters:** a local AI looks at the photo and lists what is in it, with the subject ticked. Change the ticks, click things in the photo, or type what you want.
+- **Exact cut-outs** of just those people and objects, for line art, stencils and paintings. You can still correct the edge by hand.
+- **Paintings** can keep, soften or remove the background. Removing also saves a transparent copy.
+- **Batches:** the AI picks the subject by itself in photos you haven't looked at.
+- The AI's description fills in *What's in this photo?* if you left it empty.
+
 ## 0.4.0, 22 December 2026: better stencils, and results you can manage
 
 **After updating, run `scripts\Setup_Art_Lab.bat` once.** It adds the subject finder, about 350 MB, and asks first.

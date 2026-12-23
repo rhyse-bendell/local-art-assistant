@@ -11,7 +11,21 @@ Art Studio opens from the [Hub](HUB_USER_GUIDE.md). Choose **Return to Hub** whe
 5. Press the **Process** button on the right.
 6. Choose **Export Selected** and keep **SVG** ticked.
 
-The app finds the main subject and leaves the background out. If it misses something, such as a wing or a staff, choose **See and Edit Mask**.
+The app guesses the main subject and leaves the background out. To decide yourself what is kept, press **Pick What Matters**.
+
+## Pick what matters in a photo
+
+With an NVIDIA card, a local AI can look at the photo and cut out exactly the people and objects you want.
+
+1. Select a photo and press **Pick What Matters**. The AI lists what it sees, and ticks what it takes to be the subject.
+2. Tick or untick things in the list, or click them in the photo. Everything tinted is left out. If there are several of a kind, open the entry to pick single ones.
+3. Something missing? Click it in the photo, or type it, such as *dog, red umbrella*, and press **Find**.
+4. Press **Use These**. Line art, stencils and paintings of this photo now use exactly those things.
+
+- **In a batch**, choose *What matters, picked with AI* under Subject. For photos you haven't looked at yet, the AI picks by itself.
+- **Ragged or missing edges?** Correct the result with **See and Edit Mask**.
+- The list is kept with the photo, so the AI only looks once. **Look Again** starts over.
+- The AI can miss things or name them wrongly. Look at the tint before you cut.
 
 ## Stencil and line art settings
 
@@ -20,7 +34,7 @@ Start with a **Preset**, then change what you like. The panel only shows setting
 | Setting | What it does |
 |---|---|
 | **Output** | *Silhouette*: the outer shape, with openings if you raise Inside detail. *Detailed stencil*: solid shapes and lines. *Line art*: lines only, not changed for cutting. |
-| **Subject** | *Main subject*, *Person*, *My corrected mask* or *Whole image*. Each photo remembers its own choice. |
+| **Subject** | *What matters, picked with AI*, two *quick guesses* that need no graphics card, *My corrected mask*, or *Whole image*. Each photo remembers its own choice. |
 | **Background** | Remove it, simplify it, or keep it. |
 | **Detail** | From very simple to very detailed. Small stencils need less. |
 | **Style** | Clean, woodcut, storybook or bold. |
@@ -95,6 +109,12 @@ Start with a **Look** (Impressionist, Monet-like, Van Gogh-like, Soft or Small c
 - **Color variation, Colored shadows, Brightness, Color vibrance, Contrast:** the color.
 - **Paint thickness, Bristle marks, Canvas texture:** the surface.
 
+**Background**, under *What matters in the photo*, has three choices, also for AI paintings:
+
+- **Keep it** paints the whole photo.
+- **Soften it** paints the background loose, pale and calm, so the subject stands out. **How soft** sets how much.
+- **Remove it** paints only the subject, on white. A copy with a transparent background is saved beside it.
+
 **Live preview**, above the picture, repaints a smaller version as you move a slider. It isn't saved. Press **Process** to keep a full-size result.
 
 **Technique** under Advanced also has the two simpler filters from the first version.
@@ -107,7 +127,7 @@ Start with a **Look** (Impressionist, Monet-like, Van Gogh-like, Soft or Small c
 
 ## AI paintings and stencils
 
-1. Fill in **What's in this photo?** in a few words, such as "a woman with long red hair, seen from behind". It's saved with each photo. Without it, the AI has to guess, and may paint something else.
+1. Fill in **What's in this photo?** in a few words, such as "a woman with long red hair, seen from behind". It's saved with each photo, and **Pick What Matters** fills it in if it's empty. Without it, the AI has to guess, and may paint something else.
 2. For paintings, leave **Start from the brushwork above** ticked. The AI then repaints your brushwork result, which keeps the subject in place.
 3. Tick **Try three strengths** to get three versions to compare. Pick one from the **AI** list under the picture.
 

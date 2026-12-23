@@ -63,6 +63,10 @@ class FakeComfy:
         self.delay, self.error, self.reject = 0.0, None, None
         self.interrupted = set()
         self.lora_dir = None
+        # What the pretend photo models answer: their text, and for each name the shapes it stands for.
+        self.models = {"text_encoders": ["qwen3vl_4b_fp8_scaled.safetensors"],
+                       "checkpoints": ["sam3.1_multiplex_fp16.safetensors"]}
+        self.answer, self.shapes, self.cuts = "", {}, {}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -82,8 +86,9 @@ class FakeComfy:
                 if url.path == "/system_stats":
                     self.reply({"system": {"comfyui_version": "fake", "argv": []},
                                 "devices": [{"name": "fake gpu", "type": "cuda", "vram_total": 12 * 2**30}]})
-                elif url.path == "/models/checkpoints":
-                    self.reply(fake.checkpoints)
+                elif url.path.removeprefix("/models/") in fake.models:
+                    folder = url.path.removeprefix("/models/")
+                    self.reply((fake.checkpoints if folder == "checkpoints" else []) + fake.models[folder])
                 elif url.path == "/models/loras":
                     self.reply([f.name for f in fake.lora_dir.glob("*.safetensors")] if fake.lora_dir else [])
                 elif url.path.startswith("/object_info/"):
@@ -135,11 +140,39 @@ class FakeComfy:
             messages, status = [["execution_error", self.error]], "error"
         else:
             messages, status = [], "success"
+        workflow = self.prompts[prompt_id][1]
+        if not messages and "answer" in workflow:
+            return {prompt_id: {"outputs": {"answer": {"text": [self.answer]}}, "status": {"status_str": status, "messages": []}}}
+        if not messages and "find0" in workflow:
+            return {prompt_id: {"outputs": self.cut(prompt_id, workflow), "status": {"status_str": status, "messages": []}}}
         outputs = {} if messages else {"8": {"images": [
             {"filename": f"{prompt_id}.png", "subfolder": "faerie_art_lab", "type": "output"}]}}
         return {prompt_id: {"outputs": outputs, "status": {"status_str": status, "messages": messages}}}
 
+    def cut(self, prompt_id, workflow):
+        """Like the real nodes: an empty picture first, then one for each thing found."""
+        photo = Image.open(BytesIO(self.uploads[workflow["photo"]["inputs"]["image"].split("/")[1]]))
+        assert (workflow["none"]["inputs"]["width"], workflow["none"]["inputs"]["height"]) == photo.size
+        outputs = {}
+        for n in range(sum(k.startswith("find") for k in workflow)):
+            name = workflow[f"words{n}"]["inputs"]["text"].split(":")[0] if f"words{n}" in workflow else "point"
+            shapes = [np.zeros((photo.height, photo.width), np.uint8), *self.shapes.get(name, [])]
+            files = []
+            for i, shape in enumerate(shapes):
+                out = BytesIO()
+                Image.fromarray(shape).resize(photo.size).convert("RGB").save(out, "PNG")
+                files.append({"filename": f"{prompt_id}_{n}_{i}.png", "subfolder": "faerie_art_lab", "type": "output"})
+                self.cuts[files[-1]["filename"]] = out.getvalue()
+            outputs[f"save{n}"] = {"images": files}
+            outputs[f"scores{n}"] = {"text": [json.dumps([[{"score": 0.9}] * (len(shapes) - 1)] if name != "point" else [[]])]}
+        return outputs
+
     def picture(self, name):
+        if name in self.cuts:
+            return self.cuts[name]
+        return self._inverted(name)
+
+    def _inverted(self, name):
         """The uploaded picture with its colours inverted, plus embedded text like ComfyUI adds."""
         from PIL.PngImagePlugin import PngInfo
         workflow = self.prompts[name.removesuffix(".png")][1]

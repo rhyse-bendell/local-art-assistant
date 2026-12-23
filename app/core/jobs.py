@@ -11,14 +11,15 @@ from threading import Event
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from shared import lora_registry
 
 from .. import styles
 from ..backends.comfy_client import ComfyError, add_lora, add_subject_mask, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
-from ..pipelines import drawing, oil, painter, stencil
-from . import imaging, masks
+from ..pipelines import drawing, oil, painter, scene, stencil
+from . import imaging, masks, things
 from .gpu_lock import training_is_running
 from .metadata import atomic_write_bytes, atomic_write_json, cached_sha256, sha256_file
 from .projects import Project, ProjectError, Run
@@ -117,10 +118,10 @@ def execute(job: Job, runtime: ComfyRuntime) -> None:
     if job.uses_gpu:
         _run_ai(job, source, runtime)
     else:
-        _run_classical(job, source)
+        _run_classical(job, source, runtime)
 
 
-def _run_classical(job: Job, source) -> None:
+def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
     run = job.run
     params = run.data["parameters"]
     run.update(backend={"name": "opencv", "version": cv2.__version__, "python": platform.python_version()},
@@ -131,7 +132,7 @@ def _run_classical(job: Job, source) -> None:
             _make_cut_safe_copy(job, settings)
             return
         rgb = imaging.load_rgb(source, SOURCE_SIDE)
-        mask = _subject_mask(job, settings, rgb)
+        mask = _subject_mask(job, settings.subject, rgb, runtime)
         job.stage("Classical processing")
         result = stencil.process(rgb, settings, SVG_TITLE, checkpoint=job.checkpoint, mask=mask)
         _save_stencil(job, result, prefix="")
@@ -139,12 +140,13 @@ def _run_classical(job: Job, source) -> None:
     full, _ = imaging.open_upright(source)
     settings = oil.OilParams(**params)
     limit = painter.WORKING_SIDE if settings.technique == "strokes" else oil.WORKING_SIDE
-    rgb = np.asarray(imaging.fit(imaging.flatten(full), limit))
+    rgb, mask = _to_paint(job, lambda side: np.asarray(imaging.fit(imaging.flatten(full), side)), settings, limit, runtime)
     job.stage("Classical processing")
     painted, steps = oil.process(rgb, settings, job.checkpoint)
     job.stage("Saving")
     for name, image in steps.items():
         imaging.save(run.path(f"intermediates/{name}.png"), image)
+    painted = _without_background(run, painted, mask, settings, "outputs/oil_paint_effect")
     imaging.save(run.path("outputs/oil_paint_effect.png"), painted)
     height, width = painted.shape[:2]
     _finish(run, "outputs/oil_paint_effect.png",
@@ -155,16 +157,43 @@ def _run_classical(job: Job, source) -> None:
 SVG_TITLE = "Faerie Art Lab stencil"  # no file names or people's names inside exported files
 
 
-def _subject_mask(job: Job, params: stencil.StencilParams, rgb) -> np.ndarray | None:
+def _subject_mask(job: Job, kind: str, rgb, runtime: ComfyRuntime) -> np.ndarray | None:
     """The mask for this run. Its exact version is recorded, and a copy is kept with the result."""
-    if params.subject == stencil.WHOLE:
+    if kind == stencil.WHOLE:
         return None
     job.stage("Finding the subject")
+    project, image_id = job.project, job.run.data["source_image_id"]
     chosen = (job.run.data.get("mask") or {}).get("mask_id")
-    mask, record = masks.get(job.project, job.run.data["source_image_id"], params.subject, rgb, chosen)
-    job.run.update(mask={k: record.get(k) for k in ("mask_id", "kind", "sha256", "model")}, durable=False)
+    if kind == stencil.PICKED and not chosen and not masks.load(project, image_id, masks.current_id(project, image_id, kind)):
+        things.identify(project, image_id, runtime, job.stage, job.canceled.is_set)
+        if not job.run.data.get("subject"):
+            job.run.update(subject=project.image(image_id).get("description", ""), durable=False)
+    mask, record = masks.get(project, image_id, kind, rgb, chosen)
+    job.run.update(mask={k: record.get(k) for k in ("mask_id", "kind", "sha256", "model", "things") if k in record}, durable=False)
     imaging.save(job.run.path("inputs/subject_mask.png"), mask)
     return mask
+
+
+def _to_paint(job: Job, load, params: oil.OilParams, side: int, runtime: ComfyRuntime):
+    """(photo to paint, mask or None): at most `side` pixels, with the background treated as chosen."""
+    alone = params.needs_mask and params.background_treatment == scene.REMOVE      # it is cropped, so start with more pixels
+    rgb = load(SOURCE_SIDE if alone else side)
+    mask = _subject_mask(job, params.subject, rgb, runtime) if params.needs_mask else None
+    rgb, mask = scene.prepare(rgb, mask, params.background_treatment, params.softness)
+    if max(rgb.shape[:2]) > side:
+        rgb = np.asarray(imaging.fit(Image.fromarray(rgb), side))
+    if mask is not None:
+        imaging.save(job.run.path("intermediates/prepared_photo.png"), rgb)
+    return rgb, mask
+
+
+def _without_background(run: Run, painted, mask, params: oil.OilParams, name: str):
+    """The finished painting. If the background was to go, the subject on white, and a transparent copy beside it."""
+    if mask is None or params.background_treatment != scene.REMOVE:
+        return painted
+    painted, clear = scene.cut(painted, mask)
+    imaging.save(run.path(f"{name}_transparent.png"), clear)
+    return painted
 
 
 def _make_cut_safe_copy(job: Job, params: stencil.StencilParams) -> None:
@@ -227,16 +256,17 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     drawing_settings = mask = None
     if style == styles.STENCIL:
         drawing_settings = stencil.StencilParams.from_saved(params)
-        rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai)
+        rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai, runtime)
     else:
-        rgb = imaging.load_rgb(source, ai.max_side)
+        painting = oil.OilParams(**params)
+        rgb, mask = _to_paint(job, lambda side: imaging.load_rgb(source, side), painting, ai.max_side, runtime)
     grow = ai.max_side / max(rgb.shape[:2])
     if grow > 1:  # SDXL draws poorly below the size it was trained at, so small photos are enlarged
         rgb = cv2.resize(rgb, None, fx=grow, fy=grow, interpolation=cv2.INTER_CUBIC)
     height, width = (max(64, round(v / 8) * 8) for v in rgb.shape[:2])  # the model works in blocks of 8
     if style == styles.OIL and ai.from_strokes:
         job.stage("Laying down brushstrokes")
-        rgb, _ = oil.process(rgb, oil.OilParams(**params), job.checkpoint, side=ai.max_side)
+        rgb, _ = oil.process(rgb, painting, job.checkpoint, side=ai.max_side)
     staged = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
     imaging.save(run.path("inputs/staged.png"), staged)
 
@@ -253,7 +283,7 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         workflow = build_workflow(preset["workflow"], checkpoint=status.checkpoint, image=uploaded,
                                   positive=positive, negative=negative, seed=seed, steps=ai.steps,
                                   denoise=ai.denoise, cfg=ai.cfg)
-        if mask is not None and drawing_settings.background_treatment == "remove":
+        if mask is not None and drawing_settings and drawing_settings.background_treatment == "remove":
             # The AI may work a little past the subject's edge, and leaves the white around it alone.
             reach = cv2.dilate(mask, stencil.disc(ai.max_side * 0.03))
             reach = cv2.resize(reach, (width, height), interpolation=cv2.INTER_LINEAR)
@@ -300,13 +330,16 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         result = stencil.process(raw, drawing_settings, SVG_TITLE, already_drawn=True, checkpoint=job.checkpoint, mask=mask)
         _save_stencil(job, result, prefix="ai_")
     else:
-        _finish(run, "outputs/ai_raw.png", output_size={"pixels": [width, height]})
+        alone = _without_background(run, raw, mask, painting, "outputs/ai_painting")
+        if alone is not raw:
+            imaging.save(run.path("outputs/ai_painting.png"), alone)
+        _finish(run, "outputs/ai_raw.png" if alone is raw else "outputs/ai_painting.png", output_size={"pixels": [width, height]})
 
 
-def _ai_starting_picture(job: Job, source, params: stencil.StencilParams, ai: AIParams):
+def _ai_starting_picture(job: Job, source, params: stencil.StencilParams, ai: AIParams, runtime: ComfyRuntime):
     """(picture, mask) for an AI stencil: the subject alone on white, already partly drawn, so the AI can't lose it."""
     photo = imaging.load_rgb(source, SOURCE_SIDE)
-    mask = _subject_mask(job, params, photo)
+    mask = _subject_mask(job, params.subject, photo, runtime)
     job.stage("Preparing the subject")
     composition = drawing.compose(photo, mask, params, ai.max_side)
     job.checkpoint()

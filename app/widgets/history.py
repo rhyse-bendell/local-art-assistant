@@ -34,6 +34,14 @@ def title(run) -> str:
     return f"{kind_name(run)}, version {run.version}{name}"
 
 
+def _subject(data: dict, params: dict) -> str:
+    """What a result shows: the names of the things picked for it, or the kind of mask."""
+    names = (data.get("mask") or {}).get("things") or []
+    if names:
+        return " + ".join(names[:3]) + (f" + {len(names) - 3} more" if len(names) > 3 else "")
+    return SUBJECTS[params["subject"]].split(",")[0].lower()
+
+
 def summary(run) -> str:
     """The preset and the settings that matter most."""
     data, p = run.data, run.data["parameters"]
@@ -46,7 +54,7 @@ def summary(run) -> str:
     if data["style"] == styles.STENCIL:
         parts.append(p["detail"].replace("_", " "))
         if p.get("subject", "whole") != "whole":
-            parts.append(SUBJECTS[p["subject"]].split(",")[0].lower())
+            parts.append(_subject(data, p))
         if p.get("look", "clean") != "clean":
             parts.append(p["look"])
         parts.append(f"{p['width_mm'] / 25.4:.2g} in")
@@ -56,6 +64,8 @@ def summary(run) -> str:
         parts.append(f"brush {p['stroke_size']}, detail {p['detail']}")
     else:
         parts.append(p.get("brush", ""))
+    if data["style"] == styles.OIL and p.get("background_treatment", "keep") != "keep" and p["subject"] != "whole":
+        parts.append(f"{_subject(data, p)}, background {'softened' if p['background_treatment'] == 'soften' else 'removed'}")
     if "ai" in p:
         parts.append(f"change {p['ai']['denoise']:.2f}")
         if lora := p["ai"].get("lora"):

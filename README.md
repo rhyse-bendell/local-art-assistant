@@ -9,6 +9,8 @@ A private Windows 11 desktop app that turns photos into Cricut-ready stencils an
 | **Cricut Stencil / Line Art** | Finds the subject, then draws a silhouette, a detailed stencil or line art, as a PNG and a true vector SVG | A local AI redraws the photo, then the same cut-safe steps run on it |
 | **Impressionist Oil Painting** | Brushstroke painter with ready-made looks and 12 sliders | A local AI repaints the brushstroke version |
 
+**Pick what matters:** with an NVIDIA card, a local AI lists what is in a photo and cuts out the people and objects you tick, for line art, stencils or paintings with the background kept, softened or removed.
+
 ## Install and start
 
 1. Put this folder somewhere with a short path, such as `C:\FaerieArtLab`. Avoid OneDrive folders.
@@ -57,4 +59,4 @@ scripts         setup, start, validate, model download, tests
 
 `scripts\Run_Tests.bat` runs the tests without a GPU or internet. `scripts\Run_Tests.bat --ai` runs the real AI tests. To add a style, write a pipeline or workflow, register it in `app/styles.py`, and handle it in `app/core/jobs.py`.
 
-The code is under the [MIT license](LICENSE). ComfyUI (GPL-3.0), the SDXL model (CreativeML Open RAIL++-M) and the trainer, sd-scripts (Apache-2.0), are separate downloads with their own licenses and aren't part of this repository. So are the two subject models, IS-Net and U²-Net (Apache-2.0).
+The code is under the [MIT license](LICENSE). ComfyUI (GPL-3.0), the SDXL model (CreativeML Open RAIL++-M), Qwen3-VL (Apache-2.0), SAM 3.1 (SAM License) and the trainer, sd-scripts (Apache-2.0), are separate downloads with their own licenses and aren't part of this repository. So are the two subject models, IS-Net and U²-Net (Apache-2.0).

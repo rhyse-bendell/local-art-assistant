@@ -6,8 +6,8 @@
 |---|---|---|
 | Computer | 64-bit Windows 11 | The same |
 | Graphics | Anything | NVIDIA. 12 GB of memory is comfortable, 8 GB may work at 768 px |
-| Free disk space | 3 GB, plus your projects | About 20 GB |
-| Downloads | About 550 MB | About 9 GB |
+| Free disk space | 3 GB, plus your projects | About 33 GB |
+| Downloads | About 550 MB | About 16 to 21 GB |
 | Internet | During setup only | During setup only |
 
 ## Install
@@ -20,7 +20,7 @@ Double-click `scripts\Start_Art_Lab.bat`. The first time, it shows everything it
 
 After that it runs on its own, tests the result and opens the app. If an optional part fails, it tells you and waits for a key.
 
-With a suitable NVIDIA card, the list includes the AI styles and the trainer. That is about 12 GB of downloads and needs 34 GB of free space during setup. Parts that your computer can't use are left out, and setup says why.
+With a suitable NVIDIA card, the list includes the AI styles and the trainer. That is about 24 GB of downloads and needs 47 GB of free space during setup, or 19 GB and 41 GB with less than 11 GB of graphics memory. Parts that your computer can't use are left out, and setup says why.
 
 Run `scripts\Setup_Art_Lab.bat` again at any time to repair the app or add what's missing. It only asks if there is something new to install.
 
@@ -58,7 +58,11 @@ These come with **Y** if you have an NVIDIA card with at least 8 GB of memory:
 |---|---|---|---|
 | ComfyUI 0.49.0 portable | 2.0 GB | github.com/Comfy-Org/ComfyUI | GPL-3.0 |
 | `sd_xl_base_1.0.safetensors` | 6.94 GB | huggingface.co/stabilityai | [CreativeML Open RAIL++-M](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md) |
+| Qwen3-VL 8B, looks at a photo (cards with 11 GB or more) | 10.6 GB | huggingface.co/Comfy-Org | [Apache-2.0](https://huggingface.co/Qwen/Qwen3-VL-8B-Instruct) |
+| Qwen3-VL 4B, the same for smaller cards | 5.24 GB | huggingface.co/Comfy-Org | [Apache-2.0](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct) |
+| SAM 3.1, cuts things out | 1.75 GB | huggingface.co/Comfy-Org | [SAM License](https://github.com/facebookresearch/sam3/blob/main/LICENSE) |
 
+- The SAM License allows personal and commercial use. It forbids military, weapons, nuclear and espionage uses, use against trade controls, and reverse engineering. If you pass the model on, its license goes with it.
 - Setup reconnects when a download breaks off, and continues where it stopped. Files are only used if their checksum matches.
 - Cards older than the GTX 16 series get ComfyUI's CUDA 12.6 build automatically.
 - Unpacking uses 7-Zip's small standalone program, version 26.05 (LGPL-2.1-or-later). Nothing is installed for it.

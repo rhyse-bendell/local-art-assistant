@@ -122,10 +122,13 @@ class ComfyClient:
         return list(self._json("GET", "/models/checkpoints"))
 
     def loras(self) -> list[str]:
-        return list(self._json("GET", "/models/loras"))
+        return self.models("loras")
 
-    def missing_nodes(self) -> list[str]:
-        return [n for n in REQUIRED_NODES if n not in self._json("GET", f"/object_info/{n}")]
+    def models(self, folder: str) -> list[str]:
+        return list(self._json("GET", f"/models/{folder}"))
+
+    def missing_nodes(self, wanted=REQUIRED_NODES) -> list[str]:
+        return [n for n in wanted if n not in self._json("GET", f"/object_info/{n}")]
 
     # ---- jobs ----------------------------------------------------------------------
 
@@ -203,9 +206,12 @@ class ComfyClient:
                   if i.get("type") == "output"]
         if not images:
             raise ComfyError("The AI job finished without producing an image.")
-        ref = images[0]
-        params = {k: ref.get(k, "") for k in ("filename", "subfolder", "type")}
-        return self._request("GET", "/view", params=params, timeout=60).content, params
+        ref = {k: images[0].get(k, "") for k in ("filename", "subfolder", "type")}
+        return self.fetch_picture(ref), ref
+
+    def fetch_picture(self, ref: dict) -> bytes:
+        return self._request("GET", "/view", params={k: ref.get(k, "") for k in ("filename", "subfolder", "type")},
+                             timeout=60).content
 
     def forget(self, prompt_id: str) -> None:
         """Drop the job (and its prompt text) from ComfyUI's in-memory history."""

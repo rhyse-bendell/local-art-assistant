@@ -15,9 +15,10 @@ from .drawing import DETAIL, WORKING_SIDE, disc, drop_specks, padded
 from .stencil_validation import agreement, enclosed_islands, island_count, small_features
 
 SILHOUETTE, DETAILED, LINE_ART = "silhouette", "detailed", "line_art"
-WHOLE, AUTO, PERSON, MANUAL = "whole", "auto", "person", "manual"
+WHOLE, AUTO, PERSON, MANUAL, PICKED = "whole", "auto", "person", "manual", "picked"
+SUBJECTS = (WHOLE, PICKED, AUTO, PERSON, MANUAL)
 CHOICES = {
-    "mode": (SILHOUETTE, DETAILED, LINE_ART), "subject": (WHOLE, AUTO, PERSON, MANUAL), "detail": tuple(DETAIL),
+    "mode": (SILHOUETTE, DETAILED, LINE_ART), "subject": SUBJECTS, "detail": tuple(DETAIL),
     "background_treatment": ("keep", "simplify", "remove"), "look": ("clean", "woodcut", "storybook", "bold"),
     "cut_safety": ("off", "moderate", "strong"), "line_character": ("brush", "even", "carved"),
     "bridge_strategy": ("shortest", "vertical", "double"), "islands": ("bridge", "fill"),

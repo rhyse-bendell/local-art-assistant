@@ -158,7 +158,8 @@ class ComfyRuntime:
         if missing:
             status.message = f"This ComfyUI lacks required nodes: {', '.join(missing)}."
             return status
-        status.checkpoints = client.checkpoints()
+        other = read_json(paths.MODEL_MANIFEST)["vision_models"]["cut"]["filename"]      # shares the folder, but can't paint
+        status.checkpoints = [c for c in client.checkpoints() if not c.endswith(other)]
         wanted = self.settings.checkpoint
         # Windows may list the file inside a subfolder.
         match = next((c for c in status.checkpoints if c == wanted), None) or next(

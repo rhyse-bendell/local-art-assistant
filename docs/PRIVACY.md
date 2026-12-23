@@ -16,5 +16,5 @@
 - **Dataset versions are copies.** They have no location or camera details and no original file names. They're in the project's `training` folder until you delete them.
 - **A LoRA can reproduce the people it was trained on.** Treat the file as you would the photos. "Shared" only means your other projects on this PC.
 - **Exported file names include the photo's name.** Rename them before sharing if that matters.
-- **Finding the subject** runs on your processor, inside the app. The masks are kept in the project's `masks` folder.
+- **Finding the subject** runs on your PC: the quick guess inside the app, and *Pick What Matters* in the local AI engine. What the AI saw in a photo, in words and shapes, is kept in the project's `masks` folder and in its results. The words aren't written to the app's log.
 - **Nothing is deleted for you.** Deleting a result in Art Studio asks first, and removes its files for good. To erase a project, delete its folder. Recent project paths are kept in `runtime\settings.json` and `runtime\hub\projects.json`.

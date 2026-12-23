@@ -11,10 +11,10 @@ from shared.lora_registry import FAMILY_NAMES, SDXL
 
 from .. import styles
 from ..core.jobs import MAX_SEED, default_ai
-from ..pipelines import painter, stencil_presets, subject
+from ..pipelines import painter, scene, stencil_presets, subject
 from ..pipelines.oil import OilParams
-from ..pipelines.stencil import (AUTO, CUT_LEVELS, DETAILED, LINE_ART, MANUAL, PERSON, SILHOUETTE, WHOLE, StencilParams,
-                                upgrade)
+from ..pipelines.stencil import (AUTO, CUT_LEVELS, DETAILED, LINE_ART, MANUAL, PERSON, PICKED, SILHOUETTE, WHOLE,
+                                StencilParams, upgrade)
 
 BOTH = "both"
 LOOKS = {"impressionist": "Impressionist", "monet": "Monet-like, light and airy",
@@ -37,7 +37,9 @@ STROKE_SLIDERS = (
 )
 FILTER_SLIDERS = ("brightness", "vibrance", "contrast")   # also used by the two simple filters
 MODES = {SILHOUETTE: "Silhouette", DETAILED: "Detailed stencil", LINE_ART: "Line art"}
-SUBJECTS = {AUTO: "Main subject, found automatically", PERSON: "Person", MANUAL: "My corrected mask", WHOLE: "Whole image"}
+SUBJECTS = {PICKED: "What matters, picked with AI", AUTO: "Main subject, quick guess", PERSON: "Person, quick guess",
+            MANUAL: "My corrected mask", WHOLE: "Whole image"}
+OIL_BACKGROUNDS = {scene.KEEP: "Keep it", scene.SOFTEN: "Soften it", scene.REMOVE: "Remove it"}
 SAVE_MODES = {"new": "Always create new", "replace": "Replace active result", "ask": "Ask every time"}
 SUBJECT_PART, STRUCTURE, LINES, CUTTING = "Subject and mask", "Structure and tone", "Lines", "Cutting"
 # (setting, section, label, tooltip, kind and range). A slider has (low, high), a size in mm has (low, high, step).
@@ -171,6 +173,7 @@ class ControlsPanel(QWidget):
     look_changed = Signal()            # a setting that alters the classical picture
     subject_edited = Signal(str)
     edit_mask = Signal()
+    pick = Signal()                    # what matters in the photo
     saving_changed = Signal()          # save mode, or whether it is only for this project
     choose_target = Signal()
 
@@ -252,10 +255,10 @@ class ControlsPanel(QWidget):
         outer.addWidget(self.cancel_button)
 
         for combo in (self.detail, self.islands, self.technique, self.brush, self.mode, self.subject_mode,
-                      self.background_treatment, self.stencil_look):
+                      self.background_treatment, self.stencil_look, self.oil_background):
             combo.currentIndexChanged.connect(lambda _i: self._look_edited())
         self.cut_safety.currentIndexChanged.connect(lambda _i: self._cut_level_chosen())
-        for slider in self.strokes.values():
+        for slider in (self.softness, *self.strokes.values()):
             slider.valueChanged.connect(lambda _v: self._look_edited())
         for widget in self.stencil_controls.values():
             signal = widget.currentIndexChanged if isinstance(widget, QComboBox) else widget.valueChanged
@@ -293,7 +296,18 @@ class ControlsPanel(QWidget):
         self.mode = _combo(MODES)
         self.mode.setToolTip("Silhouette: the shape, with little inside.\nDetailed stencil: black and white areas to cut.\n"
                              "Line art: a drawing made of lines. Not cut-safe unless you turn that on.")
+        self.subject_box = QGroupBox("What matters in the photo")
+        self.subject_form = QFormLayout(self.subject_box)
+        self.pick_button = QPushButton("Pick What Matters…")
+        self.pick_button.setToolTip("The AI looks at the photo and lists what is in it. Tick what you want to keep.")
+        self.pick_button.clicked.connect(self.pick)
+        self.oil_background = _combo(OIL_BACKGROUNDS)
+        self.oil_background.setAccessibleName("Background of the painting")
+        self.softness_row, self.softness = _slider(0, 100, OilParams().softness)
+        self.softness.setAccessibleName("Background softness")
         self.subject_mode = _combo(SUBJECTS)
+        self.subject_mode.setToolTip("What matters: you or the AI pick the things to keep.\nQuick guess: a small model decides, "
+                                     "without the graphics card.\nIn a batch, the AI picks for photos you haven't looked at yet.")
         self.edit_mask_button = QPushButton("See and Edit Mask…")
         self.edit_mask_button.clicked.connect(self.edit_mask)
         self.subject_note = QLabel(wordWrap=True)
@@ -313,11 +327,17 @@ class ControlsPanel(QWidget):
         row = QHBoxLayout()
         row.addWidget(self.width, 1)
         row.addWidget(self.units)
-        for label, field in (("Preset", self.preset), ("Output", self.mode), ("Subject", self.subject_mode)):
+        for label, field in (("Preset", self.preset), ("Output", self.mode)):
             form.addRow(label, field)
-        form.addRow(self.edit_mask_button)
-        form.addRow(self.subject_note)
-        for label, field in (("Background", self.background_treatment), ("Detail", self.detail),
+        self.subject_form.addRow("Background", self.oil_background)
+        self.subject_form.addRow("How soft", self.softness_row)
+        self.subject_form.addRow(self.pick_button)
+        self.subject_form.addRow("Subject", self.subject_mode)
+        self.subject_form.addRow(self.edit_mask_button)
+        self.subject_form.addRow(self.subject_note)
+        self.subject_form.addRow("Background", self.background_treatment)
+        layout.addWidget(self.subject_box)
+        for label, field in (("Detail", self.detail),
                              ("Style", self.stencil_look), ("Cut safety", self.cut_safety), ("Finished width", row)):
             form.addRow(label, field)
         layout.addWidget(self.stencil_box)
@@ -477,7 +497,7 @@ class ControlsPanel(QWidget):
         self.oil_form.setRowVisible(self.look, brushwork)
         for name, row in self._stroke_rows.items():
             self.oil_form.setRowVisible(row, brushwork or name in FILTER_SLIDERS)
-        self._refresh_stencil(stencil, drawn=classical or self.from_strokes.isChecked())
+        self._refresh_stencil(stencil, classical or self.from_strokes.isChecked(), not stencil)
         self.advanced_toggle.setVisible(ai or painting)
         self.oil_adv.setVisible(painting and advanced)
         self.ai_adv.setVisible(ai and advanced)
@@ -488,7 +508,7 @@ class ControlsPanel(QWidget):
         self._scroll.setMinimumWidth(self._body.minimumSizeHint().width()
                                      + self._scroll.verticalScrollBar().sizeHint().width())
 
-    def _refresh_stencil(self, shown: bool, drawn: bool):
+    def _refresh_stencil(self, shown: bool, drawn: bool, painting: bool):
         """Show only the settings that change the result with the current choices."""
         now = self._read_stencil()
         applies = applicable(now, drawn)
@@ -497,7 +517,15 @@ class ControlsPanel(QWidget):
         whole = now["subject"] == WHOLE
         cutting = now["cut_safety"] != "off"
         self.crop.setVisible(not whole)
-        self.stencil_form.setRowVisible(self.background_treatment, not whole)
+        treated = self.oil_background.currentData()
+        self.subject_box.setVisible(shown or painting)
+        for row in (self.oil_background, self.softness_row, self.background_treatment):
+            self.subject_form.setRowVisible(row, False)
+        self.subject_form.setRowVisible(self.background_treatment, shown and not whole)
+        self.subject_form.setRowVisible(self.oil_background, not shown)
+        self.subject_form.setRowVisible(self.softness_row, not shown and treated == scene.SOFTEN and not whole)
+        for row in (self.pick_button, self.subject_mode, self.edit_mask_button):
+            self.subject_form.setRowVisible(row, shown or treated != scene.KEEP)
         self.sections[CUTTING].form.setRowVisible(self.islands, cutting)
         self.sections[SUBJECT_PART].setVisible(shown and not whole)
         self.sections[STRUCTURE].setVisible(shown)
@@ -507,8 +535,12 @@ class ControlsPanel(QWidget):
         for kind in (AUTO, PERSON):
             item = self.subject_mode.model().item(self.subject_mode.findData(kind))
             item.setEnabled(subject.available(kind))
-        self.stencil_form.setRowVisible(self.subject_note, not ready)
-        self.subject_note.setText("" if ready else f"The subject finder isn't installed yet. {subject.SETUP_HINT}")
+        note = "" if ready else f"The quick guess isn't installed yet. {subject.SETUP_HINT}"
+        if not shown:
+            note = ("" if treated == scene.KEEP else note if not whole else
+                    "With Whole image there is no background to change. Pick what matters first.")
+        self.subject_form.setRowVisible(self.subject_note, bool(note))
+        self.subject_note.setText(note)
         self.preset.setCurrentIndex(self.preset.findData(stencil_presets.matching(now, default_stencil())))
 
     def _cut_level_chosen(self):
@@ -539,8 +571,7 @@ class ControlsPanel(QWidget):
         if self._restoring:
             return
         self._name_look()
-        if self.current_style() == styles.STENCIL:
-            self._refresh()
+        self._refresh()
         self.look_changed.emit()
 
     def _name_look(self):
@@ -634,7 +665,9 @@ class ControlsPanel(QWidget):
 
     def _read_oil(self) -> dict:
         return {**{name: slider.value() for name, slider in self.strokes.items()},
-                "technique": self.technique.currentData(), "brush": self.brush.currentData()}
+                "technique": self.technique.currentData(), "brush": self.brush.currentData(),
+                "background_treatment": self.oil_background.currentData(), "softness": self.softness.value(),
+                "subject": self.subject_mode.currentData()}
 
     def _write_oil(self, data: dict) -> None:
         self.brush.setCurrentIndex(self.brush.findData(data["brush"]))
@@ -642,6 +675,8 @@ class ControlsPanel(QWidget):
             slider.setValue(data[name])
         self._name_look()
         self.technique.setCurrentIndex(self.technique.findData(data["technique"]))
+        self.oil_background.setCurrentIndex(self.oil_background.findData(data["background_treatment"]))
+        self.softness.setValue(data["softness"])        # the subject is shared with stencils, and set there
 
     def parameters(self, method: str) -> dict:
         """The parameters to record for one run of the current style."""
@@ -688,5 +723,7 @@ class ControlsPanel(QWidget):
             state["ai"][style] = {"cfg": data.get("cfg") or default_ai(style)["cfg"], "from_strokes": False, **ai, "seed": data.get("seed", ai["seed"])}
         if params:
             state["stencil" if style == styles.STENCIL else "oil"] = params
+            if style == styles.OIL and params.get("background_treatment", scene.KEEP) != scene.KEEP:
+                state["stencil"]["subject"] = params["subject"]
         state.update(style=style, method=data["method"], guidance=data["user_guidance"])
         self.restore(state)

@@ -73,6 +73,13 @@ function Get-ModelFolder([string]$Comfy) {
     return ''
 }
 
+function Get-ModelFolderPath([string]$Comfy) {
+    # The same, also for a portable ComfyUI that isn't unpacked yet.
+    $folder = Get-ModelFolder $Comfy
+    if ($folder) { return $folder }
+    return (Join-Path $Comfy 'ComfyUI/models/checkpoints')
+}
+
 function Get-MissingFinder {
     # The two models that find the subject of a photo. They run on any computer.
     $missing = @()
@@ -83,9 +90,27 @@ function Get-MissingFinder {
     return , $missing
 }
 
+function Get-VisionFile([string]$Comfy, $Model) {
+    # Where a model that looks at photos or cuts things out belongs: next to the painting model's folder.
+    return (Join-Path (Split-Path -Parent (Get-ModelFolderPath $Comfy)) "$($Model.folder)/$($Model.filename)")
+}
+
+function Get-MissingVision([string]$Comfy, $Gpu) {
+    # The best model that fits the card and looks at photos, and the one that cuts things out. A file only gets its
+    # final name after its checksum was right, so a file that is there is complete.
+    $memory = 0
+    if ($Gpu) { $memory = $Gpu.VramGB }
+    $look = @($Manifest.vision_models.look | Where-Object { $memory -ge $_.min_vram_gb })[0]
+    $missing = @()
+    foreach ($model in $look, $Manifest.vision_models.cut) {
+        if (-not (Test-Path -LiteralPath (Get-VisionFile $Comfy $model))) { $missing += $model }
+    }
+    return , $missing
+}
+
 function Get-Plan($Gpu) {
     # Finds out what is missing and what this computer can use. Changes nothing.
-    $plan = @{ Python = $false; App = $false; Finder = (Get-MissingFinder); Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; AI = $false; Trainer = $false; Notes = @() }
+    $plan = @{ Python = $false; App = $false; Finder = (Get-MissingFinder); Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; Vision = @(); AI = $false; Trainer = $false; Notes = @() }
     $plan.App = -not (Get-VenvPython)
     $plan.Python = $plan.App -and -not (Find-Python312)
     if ($SkipAI) { return $plan }
@@ -110,6 +135,7 @@ function Get-Plan($Gpu) {
     $models = Get-ModelFolder $plan.Comfy
     $plan.Model = -not ($models -and (Test-Path -LiteralPath (Join-Path $models $Manifest.checkpoints[0].filename)) -and
         (Test-Path -LiteralPath (Join-Path $RuntimeDir 'models/installed_model.json')))
+    $plan.Vision = Get-MissingVision $plan.Comfy $Gpu
     if ($Gpu -and $Gpu.Capability -ge 7.5 -and $Gpu.VramGB -ge 7.5) {
         $record = Join-Path $RuntimeDir 'trainer/installed.json'
         $plan.Trainer = -not ((Test-Path -LiteralPath $record) -and
@@ -124,9 +150,16 @@ function Get-Plan($Gpu) {
     if ($plan.Model) { $need += 8 }
     if (($plan.Engine -or $plan.Model) -and $free -lt $need) {
         $plan.Notes = @("The AI styles are left out: they need $need GB of free space, and there is $free GB. Free some, then run setup again.")
-        $plan.AI = $false; $plan.Engine = $false; $plan.Model = $false; $plan.Trainer = $false
+        $plan.AI = $false; $plan.Engine = $false; $plan.Model = $false; $plan.Vision = @(); $plan.Trainer = $false
     }
-    elseif ($plan.Trainer -and $free -lt ($need + 14)) {
+    $look = 0
+    foreach ($model in $plan.Vision) { $look += $model.approx_gb }
+    if ($look -and $free -lt ($need + $look)) {
+        $plan.Notes += "Picking things in a photo with AI is left out: together with the rest it needs $([math]::Ceiling($need + $look)) GB of free space, and there is $free GB."
+        $plan.Vision = @()
+    }
+    else { $need += [math]::Ceiling($look) }
+    if ($plan.Trainer -and $free -lt ($need + 14)) {
         $plan.Notes += "The trainer is left out: together with the rest it needs $($need + 14) GB of free space, and there is $free GB."
         $plan.Trainer = $false
     }
@@ -141,7 +174,7 @@ function Get-EngineBuild($Gpu) {
 
 function Confirm-Plan($Plan, $Gpu) {
     # The only question of the whole setup. Returns all, basic or none.
-    $optional = $Plan.Engine -or $Plan.Model -or $Plan.Trainer
+    $optional = $Plan.Engine -or $Plan.Model -or $Plan.Vision.Count -or $Plan.Trainer
     foreach ($note in $Plan.Notes) { Write-Host $note -ForegroundColor Yellow }
     if (-not ($Plan.Python -or $Plan.App -or $Plan.Finder.Count -or $optional)) {
         Write-Host 'Everything is already installed. Checking and repairing it.'
@@ -164,6 +197,13 @@ function Confirm-Plan($Plan, $Gpu) {
             $model = $Manifest.checkpoints[0]
             Write-Part "$($model.title), the AI model" $model.approx_gb $model.url $model.license $model.license_url
             Write-Host '               It allows personal and commercial use but forbids certain uses. Please read it.'
+        }
+        foreach ($model in $Plan.Vision) {
+            Write-Part $model.title $model.approx_gb $model.url $model.license $model.license_url
+            if ($model.license -eq 'SAM License') {
+                Write-Host '               It allows personal and commercial use, but no military, weapons, nuclear or espionage use,'
+                Write-Host '               no use against trade controls, and no reverse engineering. Please read it.'
+            }
         }
         if ($Plan.Trainer) { Write-TrainerParts }
     }
@@ -298,6 +338,13 @@ try {
             $aiReady = $true
         }
         catch { $problems += "AI styles: $($_.Exception.Message)" }
+        if ($aiReady -and $plan.Vision.Count) {
+            Write-Stage 'Picking things in a photo'
+            try {
+                foreach ($model in $plan.Vision) { Get-VerifiedFile $model.url (Get-VisionFile $plan.Comfy $model) $model.sha256 }
+            }
+            catch { $problems += "Picking things in a photo: $($_.Exception.Message)" }
+        }
     }
 
     Write-Stage 'Testing the installation'

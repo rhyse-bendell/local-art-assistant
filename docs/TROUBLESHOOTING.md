@@ -12,6 +12,8 @@ Run `scripts\Setup_Art_Lab.bat` again first. It repairs most problems and never 
 | "Faerie Art Lab is already open" | Look for the Hub or Art Studio on the taskbar. |
 | A photo wasn't added | The message gives the reason. For HEIC photos from an iPhone, save them as JPG first. |
 | The subject finder isn't installed | Close the app and run `scripts\Setup_Art_Lab.bat`. Until then, use **Whole image** or paint a mask. |
+| *Pick What Matters* says a model isn't installed | Close the app and run `scripts\Setup_Art_Lab.bat`. It needs an NVIDIA card with 8 GB, and says so if there isn't enough free space. |
+| The AI didn't list what I want, or it says *Not found* | Click the thing in the photo, or try simpler words: *dog* instead of *my old beagle*. |
 | Part of the subject is missing, or background is included | Choose **See and Edit Mask** and paint it in or out. See-through things such as wings are often missed. |
 | The stencil is mostly black | Lower **Shadows**, move **Black and white** to the left, or use **Join with bridges**. |
 | A result is gone from the list | Tick **Show archived and superseded** under **Results**. |
