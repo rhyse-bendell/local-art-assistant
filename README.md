@@ -2,7 +2,7 @@
 
 A private Windows 11 desktop app that turns photos into Cricut-ready stencils and impressionist-style paintings. Everything runs on your own computer: no accounts, no uploads, no online services.
 
-![Faerie Art Lab comparing a photo with its painted version](docs/images/main_window.png)
+![Art Studio with a photo, its stencil and the list of results](docs/images/main_window.png)
 
 | Style | Classical (works on any PC) | AI (optional, needs an NVIDIA card) |
 |---|---|---|

@@ -1,6 +1,45 @@
-# Test report, 21 December 2026
+# Test report, 22 December 2026
 
-**17 of 20 acceptance tests passed. The three that need real AI output (A17, A18, A19) were not run**, because no NVIDIA card or SDXL model was available.
+## Version 0.4.0: better stencils and managed results
+
+**All automated tests pass, and each of the 18 acceptance criteria could be shown.** Still open: how good AI stencils look with the real SDXL model, and a real cut on a Cricut.
+
+The suite has 264 tests. Two need a real SDXL model and were not run. The other 262 passed on Linux and on Windows Server 2025, with the real subject models. On Windows, a first start on a clean machine also installed everything with a single Y.
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Recognizable silhouette against dense leaves | Passed | Automated on a drawn scene with a known outline: over 96% overlap. Looked at by eye, also on three pictures |
+| 2 | Staff and wings kept through mask correction | Passed | Automated, through the real mask window |
+| 3 | Background is really removed | Passed | Automated: no marks outside the mask |
+| 4 | Three modes differ | Passed | Automated, and by eye |
+| 5 | Controls visibly change the result | Passed | Automated: every control that is shown, in all three modes |
+| 6 | Small stencils stay cut-safe | Passed | Automated for every cut-safe preset, 63 to 76 mm wide |
+| 7 | True vector files, right size and shape | Passed | Automated, and drawn again by Chromium: exact width, one connected sheet, over 99% the same as the picture |
+| 8 | Paintings still work | **Partly** | Automated. AI painting only with a stand-in server; its code is unchanged |
+| 9 | Normal saving keeps everything | Passed | Automated: earlier files are identical |
+| 10 | Replacing needs a valid target | Passed | Automated |
+| 11 | A failed or canceled replacement changes nothing | Passed | Automated, also for a crash and a full disk |
+| 12 | Superseded results can be restored | Passed | Automated |
+| 13 | Name, note, archive, restore, inspect | Passed | Automated, through the real window |
+| 14 | Previews don't enter the history | Passed | Automated |
+| 15 | Settings and prompts survive a restart | Passed | Automated |
+| 16 | Batches never mix up targets | Passed | Automated: two photos with both methods |
+| 17 | Older projects load | Passed | Automated: opening one changes no file |
+| 18 | Earlier tests still pass | Passed | Three expectations were changed on purpose: a list position, the AI's default change amount, and a bridge width that is now its own setting |
+
+**Pictures looked at by eye:** the drawn scene, two photos of people, and a screenshot of a game character in front of leaves. The result was compared with version 0.3.1. The subject was recognizable in all of them. The old version showed mostly background. **Weak spot:** a close-up that fills the frame, with patterned fur, is still hard to read as a detailed stencil. See the cat in [samples](samples/README.md).
+
+![The drawn test scene as silhouette, detailed stencil, line art and woodcut](images/stencil_modes.png)
+
+**The subject finder:** the real models found the whole figure and most of the staff in the drawn scene, but only two of the four see-through wings. This is why the mask editor matters.
+
+**AI stencils:** the full job ran in the real ComfyUI 0.49.0 with a model that has SDXL's structure but random content. The result was noise, as expected, and it stayed inside the subject's mask. **This says nothing about how good real AI stencils look.**
+
+### Prove the rest on your PC
+
+1. Process the fairy photo with the subject found automatically. Paint in the wings if they are missing.
+2. Make an AI stencil of the same photo and compare the two.
+3. Cut the three samples described in the [Art Studio guide](USER_GUIDE.md#check-it-in-cricut-design-space).
 
 ## Version 0.3.0: Project Library, Training Studio and LoRAs, 22 December 2026
 
@@ -81,7 +120,11 @@ The trainer setup script also ran for real on Windows Server 2025, downloads inc
 - The painting filter was replaced by the brushstroke painter, with new tests for every slider, every look, the live preview, photo descriptions and the three-strength comparison.
 - The table below describes the first version.
 
-## Where tests ran
+## Version 0.1.0, 21 December 2026
+
+**17 of 20 acceptance tests passed. The three that need real AI output (A17, A18, A19) were not run**, because no NVIDIA card or SDXL model was available.
+
+### Where tests ran
 
 | | Machine | What ran |
 |---|---|---|
