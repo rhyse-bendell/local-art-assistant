@@ -6,7 +6,8 @@
 
 | What | Result |
 |---|---|
-| A photo of a person before mountains | The 4B model listed woman, cap, sunglasses, backpack and mountain. SAM 3.1 cut out each one cleanly. The backpack was called surroundings, which left holes in the person. Things that lie mostly within a picked person are now picked with them |
+| A photo of a person before mountains | The 4B model listed woman, cap, sunglasses, backpack and mountain. SAM 3.1 cut out each one cleanly. The backpack was called surroundings, which left holes in the person. Things that lie mostly within a picked person are now picked with them, and a second run confirmed it |
+| Clicking in the photo with the real SAM 3.1 | Three of four clicks cut out what was there. In the fourth, a dark corner, nothing was found, and the app says so |
 | A game character in front of leaves | Girl and staff were listed, ticked and cut out cleanly, including loose hair. Line art, a stencil and both kinds of painting were made from the cut-out and looked at by eye |
 | The app's side: list, ticks, clicks, own words, batches, cancel, missing models, painting backgrounds | Automated, with a stand-in for the two models |
 | Setup | On a clean Windows machine, one Y installed everything. Small files stood in for the large models |
@@ -15,7 +16,6 @@
 
 - Speed and memory use on a real graphics card.
 - The larger 8B model that cards with 11 GB or more get. It uses the same steps as the 4B model, and its checksum matches the one that Hugging Face gives.
-- Clicking a thing that isn't in the list, with the real SAM 3.1.
 - AI paintings (SDXL) with the background softened or removed. Only the steps around SDXL were tested.
 
 ## Version 0.4.0: better stencils and managed results
