@@ -1,5 +1,5 @@
 """Picking what matters in a photo. The two AI models are pretend here (see FakeComfy): these tests check what the app asks
-them and what it does with their answers. test_vision_real.py runs the real ones."""
+them and what it does with their answers. docs/TEST_REPORT.md says what the real ones did."""
 
 import json
 import time
