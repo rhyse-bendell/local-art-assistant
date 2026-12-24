@@ -90,11 +90,11 @@ def set_in(picture: np.ndarray, drawn: np.ndarray, spot: Spot, strength: int, se
         return picture.copy()
     sketch = isinstance(settings, charcoal.CharcoalParams)
     new[..., 0] = _tones_like(new[..., 0], there[..., 0], face, 0.8 if sketch else 0.6)
-    new[..., 0] += (new[..., 0] - cv2.GaussianBlur(new[..., 0], (0, 0), 1.6 * unit)) * 0.5
+    new[..., 0] += (new[..., 0] - cv2.GaussianBlur(new[..., 0], (0, 0), 1.6 * unit)) * 0.35
+    strokes = _finest(there[..., 0], unit)
+    new[..., 0] += np.clip(strokes, -15, 15) * 0.8
     if sketch:
-        new[..., 0] = _with_grain(new[..., 0], settings, unit)
-    strokes = there[..., 0] - cv2.GaussianBlur(there[..., 0], (0, 0), 1.5 * unit)
-    new[..., 0] += np.clip(strokes, -15, 15) * 0.9
+        new[..., 0] = _with_grain(new[..., 0], settings, unit, face, _roughness(strokes, face))
     ring = (cv2.dilate(inside, np.ones((3, 3), np.uint8), iterations=max(2, round(size * 0.12))) > 0) & ~face
     if ring.sum() > 50:
         for channel in (1, 2):
@@ -117,10 +117,22 @@ def _tones_like(new: np.ndarray, there: np.ndarray, face: np.ndarray, share: flo
     return (new * (1 - share) + np.interp(new, have, wanted) * share).astype(np.float32)
 
 
-def _with_grain(light: np.ndarray, settings, unit: float) -> np.ndarray:
+def _finest(light: np.ndarray, unit: float) -> np.ndarray:
+    return light - cv2.GaussianBlur(light, (0, 0), 1.5 * unit)
+
+
+def _roughness(fine: np.ndarray, face: np.ndarray) -> float:
+    """The usual size of the finest marks. The median, so that eyes and mouth hardly count."""
+    return float(np.median(np.abs(fine[face])))
+
+
+def _with_grain(light: np.ndarray, settings, unit: float, face: np.ndarray, wanted: float) -> np.ndarray:
+    """Paper grain, just enough to be as rough as the drawing was there."""
     chalk = settings.paper == "black"
     paper, stick = (float(np.mean(c)) / 2.55 for c in
                     (charcoal.PAPERS[settings.paper], charcoal.CHALK if chalk else charcoal.STICKS[settings.stick]))
     laid = np.clip((light - paper) / (stick - paper), 0, 1)
-    rough = charcoal.grainy(laid, replace(settings, grain_size=min(settings.grain_size, 15)), unit * 0.8)
-    return light + (rough - laid) * (stick - paper) * 0.55 * settings.paper_grain / 100
+    grain = (charcoal.grainy(laid, replace(settings, grain_size=min(settings.grain_size, 15)), unit * 0.8) - laid) * (stick - paper)
+    amounts = np.linspace(0, 0.5, 11)
+    best = min(amounts, key=lambda a: abs(_roughness(_finest(light + grain * a, unit), face) - wanted))
+    return light + grain * best

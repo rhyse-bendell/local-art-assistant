@@ -48,7 +48,7 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 ## Faces and identity
 
 - `app/faces` is separate from the styles. It turns a photo into another photo, which every style then uses as its source. If that file is missing or damaged, the job stops. It never falls back to the original.
-- **Why AI drawings distorted faces:** SDXL works on a grid with eight pixels to a cell. A face 100 pixels high is about twelve cells, too few for eyes and a mouth. Our own drawing had also lost the eyes before the AI saw them. So each face is drawn from the photo at 768 pixels, refined at a low change amount and set in. A lower change amount for the whole picture alone would not add the missing detail.
+- **Why AI drawings distorted faces:** SDXL works on a grid with eight pixels to a cell. A face 100 pixels high is about twelve cells, too few for eyes and a mouth. Our own drawing had also lost the eyes before the AI saw them. So each face is drawn from the photo at 768 pixels, refined at a low change amount and set in. Shrinking it averages its grain away and leaves something like a gray photo, so it then takes on the tones, finest strokes and measured roughness of the drawing around it. A lower change amount for the whole picture alone would not add the missing detail.
 - A structure guide (ControlNet Union for SDXL, 2.5 GB) was tried with the same seed. It helped the costume a little and the face hardly at all, so it isn't included.
 - **Finding faces:** YuNet (MIT) and the MediaPipe face mesh (Apache-2.0), 1.5 MB together, run inside OpenCV and come with the app.
 - **Morph** moves the mesh points along the face's own directions and bends the photo smoothly between them. No AI is needed, so it is exact, immediate and repeatable.
