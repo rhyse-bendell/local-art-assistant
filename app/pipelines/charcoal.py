@@ -355,6 +355,11 @@ def _catch(laid: np.ndarray, grain: np.ndarray, strength: float) -> np.ndarray:
     return laid + (touched - laid) * min(1.0, strength * 0.95)
 
 
+def grainy(laid: np.ndarray, params: CharcoalParams, unit: float) -> np.ndarray:
+    """An amount of charcoal, 0 to 1 at each spot, as it catches on the paper."""
+    return _catch(laid, _grain(laid.shape[1::-1], params, unit, np.random.default_rng(SEED)), 1.0)
+
+
 def _dust(size, params: CharcoalParams, unit, rng) -> np.ndarray | float:
     """The gray veil and small smears that charcoal leaves on the paper."""
     if not params.dust:

@@ -18,6 +18,7 @@ from shared import lora_registry
 from .. import styles
 from ..backends.comfy_client import ComfyError, add_lora, add_subject_mask, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
+from ..faces import keep
 from ..pipelines import charcoal, drawing, oil, painter, scene, stencil
 from . import imaging, masks, things
 from .gpu_lock import training_is_running
@@ -26,6 +27,7 @@ from .projects import Project, ProjectError, Run
 
 log = logging.getLogger(__name__)
 MAX_SEED = 2**48
+HIGH, FREE = "high", "free"
 SOURCE_SIDE = 4000       # stencils crop to the subject, so more of the photo is read than is drawn
 
 
@@ -43,6 +45,8 @@ class AIParams:
     cfg: float = 7.0               # how strictly to follow the prompt
     from_strokes: bool = False     # start from our own painting or drawing, not the bare photo
     lora: dict | None = None       # model_id, name and strength
+    fidelity: str = FREE           # HIGH: our drawing keeps some of the photo's tones, so the AI sees what the strokes stand for
+    faces: int = 0                 # how closely each face is kept, 0 to 100. 0: faces aren't drawn separately
 
     def __post_init__(self):
         if not 0.05 <= self.denoise <= 1:
@@ -53,6 +57,10 @@ class AIParams:
             raise ValueError("Prompt strength must be between 1 and 20.")
         if self.max_side not in (768, 1024):
             raise ValueError("The AI size must be 768 or 1024.")
+        if self.fidelity not in (HIGH, FREE):
+            raise ValueError(f"Unknown fidelity: {self.fidelity}")
+        if not 0 <= self.faces <= 100:
+            raise ValueError("Keeping faces true must be between 0 and 100.")
         if self.lora is not None and not (self.lora.get("model_id") and 0 <= self.lora.get("strength", -1) <= 2):
             raise ValueError("The LoRA's strength must be between 0 and 2.")
 
@@ -85,7 +93,8 @@ SETTINGS = {styles.STENCIL: stencil.StencilParams, styles.OIL: oil.OilParams, st
 
 def default_ai(style: str) -> dict:
     preset = styles.AI_PRESETS[style]
-    return dataclasses.asdict(AIParams(**{k: preset[k] for k in ("denoise", "cfg", "from_strokes")}))
+    return dataclasses.asdict(AIParams(**{k: preset[k] for k in ("denoise", "cfg", "from_strokes")},
+                                       **({} if style == styles.STENCIL else {"fidelity": HIGH, "faces": 70})))
 
 
 def default_parameters(style: str, method: str) -> dict:
@@ -110,10 +119,10 @@ def execute(job: Job, runtime: ComfyRuntime) -> None:
     """Do the work and record the artifacts. The scheduler records the final status."""
     run, project = job.run, job.project
     job.stage("Preprocessing")
-    source = project.source_path(run.data["source_image_id"])
+    source = _changed_photo(project, run) or project.source_path(run.data["source_image_id"])
     if not source.is_file():
         raise imaging.ImageError("the project's copy of this photo is missing")
-    if sha256_file(source) != run.data["source_sha256"]:
+    if not run.data.get("reference") and sha256_file(source) != run.data["source_sha256"]:
         run.log("The project's copy of this photo has changed since it was imported.")
         run.data["warnings"]["source_changed"] = "The project's copy of this photo changed since import."
     for sub in ("inputs", "intermediates", "outputs", "logs"):
@@ -122,6 +131,20 @@ def execute(job: Job, runtime: ComfyRuntime) -> None:
         _run_ai(job, source, runtime)
     else:
         _run_classical(job, source, runtime)
+
+
+def _changed_photo(project: Project, run: Run) -> Path | None:
+    """The version with a changed face this run is to be made from. The original never takes its place."""
+    wanted = run.data.get("reference")
+    if not wanted:
+        return None
+    from ..faces import store          # here, because the store builds on this package
+    found = store.reference(project, wanted["reference_id"])
+    if not found or sha256_file(found.file) != wanted["sha256"]:
+        raise ProjectError(f"The changed photo {wanted['name']} is missing or damaged, so nothing was made. The original wasn't "
+                           "used instead.")
+    run.log(f"Made from the changed photo {wanted['name']} ({wanted['reference_id']}), not from the original.")
+    return found.file
 
 
 def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
@@ -282,11 +305,17 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai, runtime)
     else:
         painting = SETTINGS[style](**params)
-        rgb, mask = _to_paint(job, lambda side: imaging.load_rgb(source, side), painting, ai.max_side, runtime)
+        # Faces are cut out of the photo at its best size, with the background already treated.
+        full, mask = _to_paint(job, lambda side: imaging.load_rgb(source, side), painting, SOURCE_SIDE if ai.faces else ai.max_side, runtime)
+        rgb = np.asarray(imaging.fit(Image.fromarray(full), ai.max_side)) if max(full.shape[:2]) > ai.max_side else full
     grow = ai.max_side / max(rgb.shape[:2])
     if grow > 1:  # SDXL draws poorly below the size it was trained at, so small photos are enlarged
         rgb = cv2.resize(rgb, None, fx=grow, fy=grow, interpolation=cv2.INTER_CUBIC)
     height, width = (max(64, round(v / 8) * 8) for v in rgb.shape[:2])  # the model works in blocks of 8
+    close_ups, photo = [], rgb
+    if style != styles.STENCIL and ai.faces:
+        job.stage("Finding faces")
+        close_ups = [(spot, keep.close_up(spot, painting, job.checkpoint)) for spot in keep.spots(full, (height, width))]
     if style == styles.OIL and ai.from_strokes:
         job.stage("Laying down brushstrokes")
         rgb, _ = oil.process(rgb, painting, job.checkpoint, side=ai.max_side)
@@ -294,6 +323,8 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         job.stage("Drawing with charcoal")
         alone = mask if painting.background_treatment == scene.REMOVE else None
         rgb = charcoal.process(rgb, painting, job.checkpoint, side=ai.max_side, mask=alone).rgb
+    if style != styles.STENCIL and ai.from_strokes and ai.fidelity == HIGH:
+        rgb = keep.with_tones(rgb, photo, painting)
     staged = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
     imaging.save(run.path("inputs/staged.png"), staged)
 
@@ -305,6 +336,7 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     negative = ai.negative.strip() or styles.ai_words(style, mode)[1]
     client = runtime.client()
     uploaded = uploaded_mask = output = prompt_id = staged_lora = None
+    faces = []
     try:
         uploaded = client.upload_image(f"{run.id}.png", imaging.encode(staged))
         workflow = build_workflow(preset["workflow"], checkpoint=status.checkpoint, image=uploaded,
@@ -340,6 +372,9 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         _announce(job, "AI generating")
         entry = client.wait(prompt_id, job.canceled.is_set)
         data, output = client.fetch_output(entry)
+        for number, (spot, start) in enumerate(close_ups, 1):
+            _announce(job, f"Drawing face {number} of {len(close_ups)}")
+            faces.append((spot, _draw_face(job, client, runtime, workflow, start, number, ai)))
     finally:
         _tidy(client, runtime, prompt_id, uploaded, output)
         if uploaded_mask:
@@ -353,6 +388,10 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     raw = imaging.load_rgb(raw_path)
     imaging.save(raw_path, raw)  # re-encoded, so no workflow text stays inside the file
     job.stage("Postprocessing")
+    for spot, drawn in faces:
+        raw = keep.set_in(raw, drawn, spot, ai.faces, painting)
+    if close_ups:
+        run.update(durable=False, faces_kept={"count": len(faces), "strength": ai.faces, "denoise": keep.change_amount(ai.faces)})
     if style == styles.STENCIL:
         result = stencil.process(raw, drawing_settings, SVG_TITLE, already_drawn=True, checkpoint=job.checkpoint, mask=mask)
         _save_stencil(job, result, prefix="ai_")
@@ -363,9 +402,31 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
             name = "outputs/ai_charcoal_sketch"
             finished = charcoal.recolored(raw, painting, stretch=not ai.from_strokes)
         finished = _without_background(run, finished, mask, painting, name)
-        if finished is not raw:
+        same = finished is raw and not faces
+        if not same:
             imaging.save(run.path(f"{name}.png"), finished)
-        _finish(run, "outputs/ai_raw.png" if finished is raw else f"{name}.png", output_size={"pixels": [width, height]})
+        _finish(run, "outputs/ai_raw.png" if same else f"{name}.png", output_size={"pixels": [width, height]})
+
+
+def _draw_face(job: Job, client, runtime: ComfyRuntime, workflow: dict, start: np.ndarray, number: int, ai: AIParams) -> np.ndarray:
+    """One face, refined by the AI at full size with the words, LoRA and seed of the whole picture."""
+    run = job.run
+    imaging.save(run.path(f"inputs/face_{number}.png"), start)
+    uploaded = output = prompt_id = None
+    try:
+        uploaded = client.upload_image(f"{run.id}_face{number}.png", imaging.encode(start))
+        workflow = json.loads(json.dumps(workflow))
+        workflow["2"]["inputs"]["image"] = uploaded
+        workflow["6"]["inputs"]["denoise"] = keep.change_amount(ai.faces)
+        prompt_id = client.submit(workflow)
+        data, output = client.fetch_output(client.wait(prompt_id, job.canceled.is_set))
+    finally:
+        _tidy(client, runtime, prompt_id, uploaded, output)
+    path = run.path(f"intermediates/face_{number}.png")
+    atomic_write_bytes(path, data, durable=False)
+    drawn = imaging.load_rgb(path)
+    imaging.save(path, drawn)            # without the workflow text
+    return drawn
 
 
 def _ai_starting_picture(job: Job, source, params: stencil.StencilParams, ai: AIParams, runtime: ComfyRuntime):
