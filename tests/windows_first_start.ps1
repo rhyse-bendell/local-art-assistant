@@ -1,7 +1,7 @@
 <#
   Starts a fresh copy with Start_Art_Lab.bat and answers Y exactly once. For a clean test machine only.
   Real: the launcher, setup, ComfyUI, the unpacker, PyTorch and the trainer, all downloaded.
-  Pretend: the graphics card (nvidia-smi is replaced) and the SDXL, Qwen3-VL and SAM models (a small file takes their place).
+  Pretend: the graphics card (nvidia-smi is replaced) and the SDXL, Qwen3-VL, SAM and FLUX.2 models (a small file takes their place).
   So the AI test must fail here, and setup has to say so, finish the rest and still open the app.
 #>
 param([string]$Folder = 'C:\FaerieFirstStart')
@@ -22,7 +22,7 @@ $file = "$Folder\config\model_manifest.json"
 $manifest = Get-Content -Raw $file | ConvertFrom-Json
 $manifest.checkpoints[0].url = $address
 $manifest.checkpoints[0].sha256 = (Get-FileHash $small -Algorithm SHA256).Hash.ToLower()
-foreach ($model in @($manifest.vision_models.look) + $manifest.vision_models.cut) {
+foreach ($model in @($manifest.vision_models.look) + $manifest.vision_models.cut + $manifest.synthetic_face_models.PSObject.Properties.Value) {
     $model.url = $address
     $model.sha256 = $manifest.checkpoints[0].sha256
     $model.approx_gb = 0.1
@@ -52,6 +52,7 @@ Assert (Test-Path "$Folder\runtime\comfyui\ComfyUI_windows_portable\python_embed
 $models = "$Folder\runtime\comfyui\ComfyUI_windows_portable\ComfyUI\models"
 Assert ($text -match 'SAM License' -and (Test-Path "$models\checkpoints\sam3.1_multiplex_fp16.safetensors")) 'the model that cuts things out was listed and installed'
 Assert ((Test-Path "$models\text_encoders\qwen3vl_8b_fp8_scaled.safetensors") -and -not (Test-Path "$models\text_encoders\qwen3vl_4b_fp8_scaled.safetensors")) 'the model that fits a 12 GB card was installed'
+Assert ($text -match 'FLUX.2' -and (Test-Path "$models\diffusion_models\$($manifest.synthetic_face_models.picture.filename)")) 'the models for made-up faces were listed and installed'
 Assert (Test-Path "$Folder\runtime\models\installed_model.json") 'the model was recorded'
 Assert (Test-Path "$Folder\runtime\trainer\installed.json") 'the trainer was installed'
 Assert ((Get-ChildItem "$Folder\runtime\models\subject\*.onnx").Count -eq 2 -and $text -match 'IS-Net') 'the subject finder was listed and installed'

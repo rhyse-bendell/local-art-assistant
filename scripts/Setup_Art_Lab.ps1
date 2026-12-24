@@ -108,9 +108,19 @@ function Get-MissingVision([string]$Comfy, $Gpu) {
     return , $missing
 }
 
+function Get-MissingFaces([string]$Comfy) {
+    # The three files that make up a new face for a photo.
+    $missing = @()
+    foreach ($name in 'picture', 'text', 'coder') {
+        $model = $Manifest.synthetic_face_models.$name
+        if (-not (Test-Path -LiteralPath (Get-VisionFile $Comfy $model))) { $missing += $model }
+    }
+    return , $missing
+}
+
 function Get-Plan($Gpu) {
     # Finds out what is missing and what this computer can use. Changes nothing.
-    $plan = @{ Python = $false; App = $false; Finder = (Get-MissingFinder); Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; Vision = @(); AI = $false; Trainer = $false; Notes = @() }
+    $plan = @{ Python = $false; App = $false; Finder = (Get-MissingFinder); Comfy = $ComfyDir; Keep = $false; Engine = $false; Model = $false; Vision = @(); Faces = @(); AI = $false; Trainer = $false; Notes = @() }
     $plan.App = -not (Get-VenvPython)
     $plan.Python = $plan.App -and -not (Find-Python312)
     if ($SkipAI) { return $plan }
@@ -136,6 +146,7 @@ function Get-Plan($Gpu) {
     $plan.Model = -not ($models -and (Test-Path -LiteralPath (Join-Path $models $Manifest.checkpoints[0].filename)) -and
         (Test-Path -LiteralPath (Join-Path $RuntimeDir 'models/installed_model.json')))
     $plan.Vision = Get-MissingVision $plan.Comfy $Gpu
+    $plan.Faces = Get-MissingFaces $plan.Comfy
     if ($Gpu -and $Gpu.Capability -ge 7.5 -and $Gpu.VramGB -ge 7.5) {
         $record = Join-Path $RuntimeDir 'trainer/installed.json'
         $plan.Trainer = -not ((Test-Path -LiteralPath $record) -and
@@ -150,13 +161,20 @@ function Get-Plan($Gpu) {
     if ($plan.Model) { $need += 8 }
     if (($plan.Engine -or $plan.Model) -and $free -lt $need) {
         $plan.Notes = @("The AI styles are left out: they need $need GB of free space, and there is $free GB. Free some, then run setup again.")
-        $plan.AI = $false; $plan.Engine = $false; $plan.Model = $false; $plan.Vision = @(); $plan.Trainer = $false
+        $plan.AI = $false; $plan.Engine = $false; $plan.Model = $false; $plan.Vision = @(); $plan.Faces = @(); $plan.Trainer = $false
     }
     $look = 0
     foreach ($model in $plan.Vision) { $look += $model.approx_gb }
     if ($look -and $free -lt ($need + $look)) {
         $plan.Notes += "Picking things in a photo with AI is left out: together with the rest it needs $([math]::Ceiling($need + $look)) GB of free space, and there is $free GB."
         $plan.Vision = @()
+    }
+    else { $need += [math]::Ceiling($look) }
+    $look = 0
+    foreach ($model in $plan.Faces) { $look += $model.approx_gb }
+    if ($look -and $free -lt ($need + $look)) {
+        $plan.Notes += "Made-up faces are left out: together with the rest they need $([math]::Ceiling($need + $look)) GB of free space, and there is $free GB."
+        $plan.Faces = @()
     }
     else { $need += [math]::Ceiling($look) }
     if ($plan.Trainer -and $free -lt ($need + 14)) {
@@ -174,7 +192,7 @@ function Get-EngineBuild($Gpu) {
 
 function Confirm-Plan($Plan, $Gpu) {
     # The only question of the whole setup. Returns all, basic or none.
-    $optional = $Plan.Engine -or $Plan.Model -or $Plan.Vision.Count -or $Plan.Trainer
+    $optional = $Plan.Engine -or $Plan.Model -or $Plan.Vision.Count -or $Plan.Faces.Count -or $Plan.Trainer
     foreach ($note in $Plan.Notes) { Write-Host $note -ForegroundColor Yellow }
     if (-not ($Plan.Python -or $Plan.App -or $Plan.Finder.Count -or $optional)) {
         Write-Host 'Everything is already installed. Checking and repairing it.'
@@ -205,6 +223,7 @@ function Confirm-Plan($Plan, $Gpu) {
                 Write-Host '               no use against trade controls, and no reverse engineering. Please read it.'
             }
         }
+        foreach ($model in $Plan.Faces) { Write-Part $model.title $model.approx_gb $model.url $model.license $model.license_url }
         if ($Plan.Trainer) { Write-TrainerParts }
     }
     Write-Host ''
@@ -344,6 +363,13 @@ try {
                 foreach ($model in $plan.Vision) { Get-VerifiedFile $model.url (Get-VisionFile $plan.Comfy $model) $model.sha256 }
             }
             catch { $problems += "Picking things in a photo: $($_.Exception.Message)" }
+        }
+        if ($aiReady -and $plan.Faces.Count) {
+            Write-Stage 'Made-up faces'
+            try {
+                foreach ($model in $plan.Faces) { Get-VerifiedFile $model.url (Get-VisionFile $plan.Comfy $model) $model.sha256 }
+            }
+            catch { $problems += "Made-up faces: $($_.Exception.Message)" }
         }
     }
 

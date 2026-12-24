@@ -154,5 +154,43 @@
       "license_url": "https://github.com/facebookresearch/sam3/blob/main/LICENSE",
       "folder": "checkpoints"
     }
+  },
+  "synthetic_face_models": {
+    "picture": {
+      "title": "FLUX.2 klein 4B, makes up new faces",
+      "filename": "flux-2-klein-4b-fp8.safetensors",
+      "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4b-fp8/resolve/main/flux-2-klein-4b-fp8.safetensors",
+      "page": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
+      "bytes": 4070624520,
+      "approx_gb": 4.07,
+      "sha256": "97ed34fe0567e436200f2faee3939b88f2b5d99f8af2a4dc16532c4245c0ccb6",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
+      "folder": "diffusion_models"
+    },
+    "text": {
+      "title": "Qwen3 4B, reads the words for FLUX.2 klein",
+      "filename": "qwen_3_4b_fp4_flux2.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/main/split_files/text_encoders/qwen_3_4b_fp4_flux2.safetensors",
+      "page": "https://huggingface.co/Comfy-Org/flux2-klein-4B",
+      "bytes": 3848213998,
+      "approx_gb": 3.85,
+      "sha256": "3eab03a77adb0ee5304a4e677d5c10ac22f9049c1d7c894adca4f8bb39206ca8",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/Qwen/Qwen3-4B",
+      "folder": "text_encoders"
+    },
+    "coder": {
+      "title": "Picture coder of FLUX.2 klein",
+      "filename": "flux2-klein-vae.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors",
+      "page": "https://huggingface.co/Comfy-Org/flux2-klein-4B",
+      "bytes": 336211292,
+      "approx_gb": 0.34,
+      "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
+      "folder": "vae"
+    }
   }
 }
