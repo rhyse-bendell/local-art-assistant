@@ -72,6 +72,16 @@ def close_up(spot: Spot, settings, checkpoint=lambda: None) -> np.ndarray:
     return with_tones(cv2.resize(drawn, (SIDE, SIDE), interpolation=cv2.INTER_AREA), spot.photo, settings)
 
 
+def finished(drawn: np.ndarray, settings, checkpoint=lambda: None) -> np.ndarray:
+    """The AI's answer, ready to be set in. The AI smooths paint away at this size, so a painted face gets its strokes back."""
+    if isinstance(settings, charcoal.CharcoalParams):
+        return drawn                     # its grain depends on the picture around it, see set_in
+    plain = replace(settings, technique="strokes", stroke_size=45, detail=75, looseness=10, colored_light=20, color_variation=45,
+                    canvas_texture=0, brightness=0, vibrance=0, contrast=0)       # the colors were settled before the AI
+    painted, _ = oil.process(drawn, plain, checkpoint, side=max(drawn.shape[:2]))
+    return cv2.addWeighted(cv2.resize(painted, drawn.shape[1::-1], interpolation=cv2.INTER_AREA), 0.75, drawn, 0.25, 0)
+
+
 def set_in(picture: np.ndarray, drawn: np.ndarray, spot: Spot, strength: int, settings) -> np.ndarray:
     """The finished picture with a face that was drawn separately.
 
@@ -90,7 +100,7 @@ def set_in(picture: np.ndarray, drawn: np.ndarray, spot: Spot, strength: int, se
         return picture.copy()
     sketch = isinstance(settings, charcoal.CharcoalParams)
     new[..., 0] = _tones_like(new[..., 0], there[..., 0], face, 0.8 if sketch else 0.6)
-    new[..., 0] += (new[..., 0] - cv2.GaussianBlur(new[..., 0], (0, 0), 1.6 * unit)) * 0.35
+    new[..., 0] += (new[..., 0] - cv2.GaussianBlur(new[..., 0], (0, 0), 1.6 * unit)) * (0.35 if sketch else 0.2)
     strokes = _finest(there[..., 0], unit)
     new[..., 0] += np.clip(strokes, -15, 15) * 0.8
     if sketch:

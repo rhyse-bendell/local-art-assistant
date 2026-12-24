@@ -389,7 +389,7 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     imaging.save(raw_path, raw)  # re-encoded, so no workflow text stays inside the file
     job.stage("Postprocessing")
     for spot, drawn in faces:
-        raw = keep.set_in(raw, drawn, spot, ai.faces, painting)
+        raw = keep.set_in(raw, keep.finished(drawn, painting, job.checkpoint), spot, ai.faces, painting)
     if close_ups:
         run.update(durable=False, faces_kept={"count": len(faces), "strength": ai.faces, "denoise": keep.change_amount(ai.faces)})
     if style == styles.STENCIL:
