@@ -34,9 +34,9 @@ Setup lists everything on one screen, with sizes and licenses, and asks once. Se
 
 ## What works today
 
-**Working:** the Hub, projects, import, both classical styles, the subject finder and mask editor, batches, cancel, result history, comparison, export, the Project Library, tags, captions and datasets. All of it works offline.
+**Working:** the Hub, projects, import, both classical styles, the subject finder and mask editor, batches, cancel, result history, comparison, export, face morphs, the Project Library, tags, captions and datasets. All of it works offline.
 
-**Working, still being tuned:** the two AI styles. SDXL runs on a Windows PC with an NVIDIA card, but its pictures can stray from the photo.
+**Working, still being tuned:** the two AI styles. SDXL runs on a Windows PC with an NVIDIA card, but its pictures can stray from the photo. Made-up faces run on the same engine.
 
 **Built, but not yet tried with a real graphics card:** training LoRAs, and using them with SDXL. The [test report](docs/TEST_REPORT.md) says exactly what was tested.
 
@@ -51,6 +51,7 @@ project_library the Project Library
 training_studio datasets, training, comparison and the Model Library
 shared          the project catalog, photo grid and window code that both use
 app/core        projects, settings, job queues, export, health
+app/faces       finding, reshaping, replacing and keeping faces
 app/pipelines   subject finder, stencil, SVG tracing, brushstroke painter (no GUI or network code)
 app/backends    ComfyUI client and process control
 app/widgets     PySide6 widgets

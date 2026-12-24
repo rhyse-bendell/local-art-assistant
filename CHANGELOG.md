@@ -1,5 +1,17 @@
 # Changes
 
+## 0.7.0, 24 December 2026: faces
+
+**After updating, run `scripts\Setup_Art_Lab.bat` once** if you want made-up faces. It adds local AI models, about 8 GB, and asks first. Everything else works after `git pull` alone.
+
+- **AI charcoal and paintings keep faces.** Each face is drawn again at full size in the style of the picture. *Keep faces true* sets how closely.
+- **High Fidelity or Creative Interpretation** for AI artwork, with a warning when the change amount gets risky for people.
+- **Face & Identity**, a new section in the panel: keep faces, reshape one (Creative Morph), or replace one with a made-up person (Synthetic Replacement).
+- **Several versions per photo**, side by side with the original. Any style can use any version, and nothing is overwritten.
+- **Made-up people** can be kept under a name and used in other photos.
+- **Delete All Face Data** removes changed photos, portraits and outlines.
+- **Export** can leave the photo's name out of file names.
+
 ## 0.6.0, 24 December 2026: charcoal sketches
 
 Just run `git pull`. Setup doesn't need to run again.

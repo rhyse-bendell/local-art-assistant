@@ -45,6 +45,18 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - An AI drawing is put into the chosen paper and charcoal colors afterwards, because SDXL adds tints of its own.
 - It shares the background and subject settings with paintings. A slider that would do nothing is hidden, and a test checks both directions.
 
+## Faces and identity
+
+- `app/faces` is separate from the styles. It turns a photo into another photo, which every style then uses as its source. If that file is missing or damaged, the job stops. It never falls back to the original.
+- **Why AI drawings distorted faces:** SDXL works on a grid with eight pixels to a cell. A face 100 pixels high is about twelve cells, too few for eyes and a mouth. Our own drawing had also lost the eyes before the AI saw them. So each face is drawn from the photo at 768 pixels, refined at a low change amount and set in. A lower change amount for the whole picture alone would not add the missing detail.
+- A structure guide (ControlNet Union for SDXL, 2.5 GB) was tried with the same seed. It helped the costume a little and the face hardly at all, so it isn't included.
+- **Finding faces:** YuNet (MIT) and the MediaPipe face mesh (Apache-2.0), 1.5 MB together, run inside OpenCV and come with the app.
+- **Morph** moves the mesh points along the face's own directions and bends the photo smoothly between them. No AI is needed, so it is exact, immediate and repeatable.
+- **Made-up faces:** FLUX.2 klein 4B (Apache-2.0) through ComfyUI's built-in nodes. Face swappers built on InsightFace were rejected because their models may not be used commercially, and because they copy a real person's face.
+- The original face is reshaped by chance and blurred before the model sees it. Pose, light and the place of the features survive, and the expression is told in words.
+- There is no way to load a photo of a real person as the new face.
+- A named person is a portrait plus words, not a seed.
+
 ## Jobs and data
 
 - One CPU worker and one AI worker. A slow AI job never delays classical work.

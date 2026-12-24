@@ -145,15 +145,50 @@ With AI, **Start from the drawing above** keeps the subject in place. Without it
 2. For paintings, leave **Start from the brushwork above** ticked. The AI then repaints your brushwork result, which keeps the subject in place.
 3. Tick **Try three strengths** to get three versions to compare. Pick one from the **AI** list under the picture.
 
-- **Change amount** is how far the AI may move from the picture. Below 0.3 changes little. Above 0.5 it may replace the subject.
+- **Fidelity** sets the two controls below it for you. *High Fidelity* keeps the photo's light and shapes and draws each face again. *Creative Interpretation* gives the AI more freedom, and people may get wrong mouths, hands, bodies or clothes.
+- **Change amount** is how far the AI may move from the picture. Below 0.3 changes little. From 0.45 people often come out wrong, and above 0.5 it may replace the subject.
 - **Prompt strength** is how strictly it follows the words.
 - Small photos are enlarged first, because the model draws poorly at small sizes.
-- Faces may not stay recognisable.
 - **LoRA** adds a subject or style you trained. See [Use a LoRA](STUDIOS_USER_GUIDE.md#use-a-lora-in-art-studio).
 - For stencils, the AI starts from the drawing that your settings make, and may only change the subject. The background stays white.
 - **Guidance** describes the style you want.
 - AI jobs run one at a time. Classical results don't wait for them.
 - Each AI result stores its prompt, seed, model and full workflow, so you can see how it was made.
+
+## Faces and identity
+
+Open the **Face & Identity** section in the panel. Each photo has its own choice, and your original photo is never changed.
+
+| Identity | What the artwork is made from | Needs |
+|---|---|---|
+| **Preserve Original** | Your photo | Nothing extra |
+| **Creative Morph** | A copy in which you reshaped the face | Nothing extra |
+| **Synthetic Replacement** | A copy in which the face is a made-up person's | NVIDIA card, and one more run of setup (about 8 GB) |
+
+**Keep faces true** works with AI paintings and AI charcoal. The AI draws a whole picture too coarsely for small faces, so each face is drawn again at full size in the same style, and set into the picture. Higher follows the photo more closely. 0 turns it off. Every face adds a little time.
+
+### Change a face
+
+1. Choose *Creative Morph* or *Synthetic Replacement*, then press **Make or Choose a Face…**.
+2. Click a face in the photo. The outline shows which one is chosen. Only that face changes.
+3. If a face isn't found, or the outline is wrong, press **Mark by Hand…** or **See and Edit Its Mask…**.
+4. **Morph:** move the sliders, or press **Surprise Me**. The right side shows the result at once. Press **Keep This Version**.
+   **Made-up face:** say who it should be if you like, such as "a woman of about fifty with freckles", choose how many tries, and press **Make New Faces**.
+5. Compare the versions in the list, choose one, and press **Use for Artwork**.
+
+To change several people, pick the version with the first change under *Begin with* and choose the next face. Every style, with and without AI, then uses that version. A new version never replaces an older one, and changing art settings doesn't touch any version.
+
+### Use the same made-up person again
+
+**Keep This Person…** saves a made-up face under a name, such as "Forest Muse 01". Choose that name under *Person* for another photo. The AI then gets that person's portrait to follow. Expect a strong likeness, not an identical twin. A seed alone repeats a picture. It doesn't make the same person in another photo.
+
+### Good to know
+
+- **A changed face doesn't make anyone anonymous.** Hair, body, clothes, tattoos, the place and the original photo can still tell who it is.
+- It works best with faces that look roughly at the camera, are sharp and at least about 100 pixels high. Strong profiles, hands or hair over the face, blur and tiny faces give weaker results. The window warns you.
+- Hair, ears and neck stay as they are.
+- **Delete Version…** and **Delete All Face Data…** remove changed photos, portraits, outlines and named people from your disk. Finished artwork stays until you delete it.
+- Everything runs on your PC. Exports hold only the artwork. Untick **Use the photo's name in the file names** to leave that out too.
 
 ## Where things are
 
