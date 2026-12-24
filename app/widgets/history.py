@@ -69,6 +69,8 @@ def summary(run) -> str:
         parts.append(p.get("brush", ""))
     if data["style"] != styles.STENCIL and p.get("background_treatment", "keep") != "keep" and p["subject"] != "whole":
         parts.append(f"{_subject(data, p)}, background {'softened' if p['background_treatment'] == 'soften' else 'removed'}")
+    if data.get("reference"):
+        parts.append(data["reference"]["name"].lower())
     if "ai" in p:
         parts.append(f"change {p['ai']['denoise']:.2f}")
         if lora := p["ai"].get("lora"):

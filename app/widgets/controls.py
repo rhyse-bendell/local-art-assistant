@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBo
 from shared.lora_registry import FAMILY_NAMES, SDXL
 
 from .. import styles
-from ..core.jobs import MAX_SEED, default_ai
+from ..core.jobs import FREE, HIGH, MAX_SEED, default_ai
 from ..pipelines import charcoal, painter, scene, stencil_presets, subject
 from ..pipelines.oil import OilParams
 from ..pipelines.stencil import (AUTO, CUT_LEVELS, DETAILED, LINE_ART, MANUAL, PERSON, PICKED, SILHOUETTE, WHOLE,
@@ -67,6 +67,7 @@ CHARCOAL_SLIDERS = (
     ("edge_fade", SKETCH_PAPER, "Unfinished edges", "Lets the drawing run out towards the picture's edges.", 0, 100),
     ("dust", SKETCH_PAPER, "Dust and smears", "Leaves traces of charcoal on the paper.", 0, 100),
 )
+IDENTITY_MODES = {"preserve": "Preserve Original", "morph": "Creative Morph", "replace": "Synthetic Replacement"}
 OIL_BACKGROUNDS = {scene.KEEP: "Keep it", scene.SOFTEN: "Soften it", scene.REMOVE: "Remove it"}
 SAVE_MODES = {"new": "Always create new", "replace": "Replace active result", "ask": "Ask every time"}
 SUBJECT_PART, STRUCTURE, LINES, CUTTING = "Subject and mask", "Structure and tone", "Lines", "Cutting"
@@ -99,6 +100,9 @@ STENCIL_CONTROLS = (
     ("cut_priority", CUTTING, "Detail or safety", "Left keeps fine details, right drops what is hard to cut.", (0, 100)),
 )
 THREE_STRENGTHS = (0.25, 0.4, 0.55)
+FIDELITIES = {HIGH: "High Fidelity", FREE: "Creative Interpretation"}
+FREE_CHANGE = 0.55
+RISKY_CHANGE = 0.45           # from here on, people often come out wrong
 MM_PER_INCH = 25.4
 
 
@@ -218,6 +222,9 @@ class ControlsPanel(QWidget):
     pick = Signal()                    # what matters in the photo
     saving_changed = Signal()          # save mode, or whether it is only for this project
     choose_target = Signal()
+    identity_chosen = Signal(str)      # preserve, morph or replace
+    version_chosen = Signal(object)    # the changed photo to make artwork from
+    change_face = Signal()
 
     def __init__(self, units: str = "in"):
         super().__init__()
@@ -258,6 +265,7 @@ class ControlsPanel(QWidget):
         layout.addWidget(self.guidance_label)
         layout.addWidget(self.guidance)
 
+        self._build_identity(layout)
         self._build_basic(layout, units)
         self.advanced_toggle = QToolButton(text="Advanced", checkable=True)
         self.advanced_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -328,6 +336,59 @@ class ControlsPanel(QWidget):
         if title == "Method":
             self.method_box = box
         return group
+
+    def _build_identity(self, layout):
+        self.identity_section = Section("Face && Identity")
+        form = self.identity_section.form
+        self.identity = _combo(IDENTITY_MODES)
+        self.identity.setAccessibleName("Identity mode")
+        self.identity.setToolTip("Preserve Original: artwork is made from your photo.\nCreative Morph: from a version with a reshaped face."
+                                 "\nSynthetic Replacement: from a version with a made-up person's face.\nEach photo keeps its own choice.")
+        self.identity.activated.connect(lambda _i: self.identity_chosen.emit(self.identity.currentData()))
+        self.version = QComboBox()
+        self.version.setAccessibleName("Changed photo to make artwork from")
+        self.version.activated.connect(lambda _i: self.version_chosen.emit(self.version.currentData()))
+        self.face_button = QPushButton("Make or Choose a Face…")
+        self.face_button.clicked.connect(self.change_face)
+        self.face_note = QLabel(wordWrap=True)
+        self.face_strength_row, self.face_strength = _slider(0, 100, 70)
+        self.face_strength.setAccessibleName("Keep faces true")
+        self.face_strength.setToolTip("How closely the AI must follow each face. Every face is drawn again, larger, from the photo.\n"
+                                      "0 turns this off. Each face makes the picture take longer.")
+        form.addRow("Identity", self.identity)
+        form.addRow("Version", self.version)
+        form.addRow(self.face_button)
+        form.addRow("Keep faces true", self.face_strength_row)
+        form.addRow(self.face_note)
+        layout.addWidget(self.identity_section)
+
+    def show_identity(self, mode: str, versions: list[tuple[str, str]], chosen: str | None):
+        """`versions`: (name, ID) of this photo's changed versions of that kind."""
+        self.identity.setCurrentIndex(self.identity.findData(mode))
+        self.version.clear()
+        for name, key in versions:
+            self.version.addItem(name, key)
+        self.version.setCurrentIndex(self.version.findData(chosen))
+        if mode != "preserve":
+            self.identity_section.toggle.setChecked(True)
+        self._refresh()
+
+    def _refresh_identity(self, ai: bool):
+        form, changed = self.identity_section.form, self.identity.currentData() != "preserve"
+        form.setRowVisible(self.version, changed and self.version.count() > 0)
+        form.setRowVisible(self.face_button, changed)
+        faces = ai and self.current_style() != styles.STENCIL
+        form.setRowVisible(self.face_strength_row, faces)
+        if changed and not self.version.currentData():
+            text = "No changed face is chosen for this photo yet, so nothing can be made from it."
+        elif changed:
+            text = "Artwork is made from the version above. Your original photo stays as it is."
+        elif not faces:
+            text = "Without AI, drawings and paintings follow the faces in the photo, so there is nothing to set."
+        else:
+            text = ""
+        self.face_note.setText(text)
+        form.setRowVisible(self.face_note, bool(text))
 
     def _build_basic(self, layout, units):
         self.stencil_box = QGroupBox("Drawing")
@@ -424,8 +485,16 @@ class ControlsPanel(QWidget):
         self._build_charcoal(layout)
 
         self.ai_box = QGroupBox("AI")
-        form = QFormLayout(self.ai_box)
+        self.ai_form = form = QFormLayout(self.ai_box)
+        self.fidelity = _combo(FIDELITIES)
+        self.fidelity.setAccessibleName("Fidelity")
+        self.fidelity.setToolTip("High Fidelity: keeps the photo's light and shapes, and draws each face again at full size.\n"
+                                 "Creative Interpretation: the AI gets more freedom. Mouths, hands, bodies and clothes may come out wrong.\n"
+                                 "This sets Change amount and Keep faces true. You can change both afterwards.")
+        self.fidelity.activated.connect(lambda _i: self._apply_fidelity(self.fidelity.currentData()))
+        self.fidelity_note = QLabel(wordWrap=True)
         self.denoise = _spin(0.05, 1.0, 0.05, 0.4)
+        self.denoise.valueChanged.connect(lambda _v: self._refresh())
         self.denoise.setToolTip("How far the AI may move away from your photo. Below 0.3 changes little; "
                                 "above 0.5 it may replace the subject.")
         self.cfg = _spin(1.0, 20.0, 0.5, 6.0, 1)
@@ -436,7 +505,7 @@ class ControlsPanel(QWidget):
                                      "This keeps the subject and gives it real strokes to work with.")
         self.three = QCheckBox("Try three strengths (0.25, 0.4, 0.55)")
         self.three.setToolTip("Makes three AI versions to compare. Pick one under 'AI:' below the picture.")
-        self.three.toggled.connect(lambda on: self.denoise.setEnabled(not on))
+        self.three.toggled.connect(lambda on: (self.denoise.setEnabled(not on), self._refresh()))
         self.lora = QComboBox()
         self.lora.setToolTip("A small add-on that teaches the AI a subject or style of yours. "
                              "Train or add them in Training Studio.")
@@ -447,7 +516,9 @@ class ControlsPanel(QWidget):
         self.set_loras([])
         form.addRow("LoRA", self.lora)
         form.addRow("LoRA strength", self.lora_strength)
+        form.addRow("Fidelity", self.fidelity)
         form.addRow("Change amount", self.denoise)
+        form.addRow(self.fidelity_note)
         form.addRow("Prompt strength", self.cfg)
         form.addRow(self.from_strokes)
         form.addRow(self.three)
@@ -566,6 +637,10 @@ class ControlsPanel(QWidget):
             section.setVisible(sketching and by_hand)
         self.oil_box.setVisible(painting)
         self.ai_box.setVisible(ai)
+        self.ai_form.setRowVisible(self.fidelity, not stencil)
+        change = max(self.ai_strengths())
+        self.fidelity_note.setText(f"A change of {change:.2f} often gives people wrong mouths, hands or clothes." if change >= RISKY_CHANGE else "")
+        self.ai_form.setRowVisible(self.fidelity_note, not stencil and change >= RISKY_CHANGE)
         self.from_strokes.setText("Start from the drawing above" if stencil or sketching else "Start from the brushwork above")
         self.subject.setVisible(ai)
         self.subject_label.setVisible(ai)
@@ -575,6 +650,7 @@ class ControlsPanel(QWidget):
         for name, row in self._stroke_rows.items():
             self.oil_form.setRowVisible(row, brushwork or name in FILTER_SLIDERS)
         self._refresh_stencil(stencil, by_hand, not stencil)
+        self._refresh_identity(ai)
         self.advanced_toggle.setVisible(ai or painting)
         self.oil_adv.setVisible(painting and advanced)
         self.ai_adv.setVisible(ai and advanced)
@@ -724,7 +800,13 @@ class ControlsPanel(QWidget):
                 "max_side": self.max_side.currentData(), "negative": self.negative.toPlainText().strip(),
                 "cfg": round(self.cfg.value(), 1), "from_strokes": self.from_strokes.isChecked(),
                 "lora": {**self.lora.currentData(), "strength": round(self.lora_strength.value(), 2)}
-                if self.lora.currentData() else None}
+                if self.lora.currentData() else None,
+                "fidelity": FREE if self._style == styles.STENCIL else self.fidelity.currentData(),
+                "faces": 0 if self._style == styles.STENCIL else self.face_strength.value()}
+
+    def _apply_fidelity(self, choice: str):
+        self.denoise.setValue(FREE_CHANGE if choice == FREE else default_ai(self.current_style())["denoise"])
+        self.face_strength.setValue(0 if choice == FREE else default_ai(self.current_style())["faces"])
 
     def _write_ai(self, data: dict) -> None:
         self.denoise.setValue(data["denoise"])
@@ -736,6 +818,8 @@ class ControlsPanel(QWidget):
         self.cfg.setValue(data["cfg"])
         self.from_strokes.setChecked(data["from_strokes"])
         self._choose_lora(data["lora"])
+        self.fidelity.setCurrentIndex(self.fidelity.findData(data["fidelity"]))
+        self.face_strength.setValue(data["faces"])
 
     def _read_stencil(self) -> dict:
         values = {name: w.currentData() if isinstance(w, QComboBox) else
@@ -839,7 +923,8 @@ class ControlsPanel(QWidget):
         ai = params.pop("ai", None)
         if ai:
             self.three.setChecked(False)
-            state["ai"][style] = {"cfg": data.get("cfg") or default_ai(style)["cfg"], "from_strokes": False, **ai, "seed": data.get("seed", ai["seed"])}
+            state["ai"][style] = {"cfg": data.get("cfg") or default_ai(style)["cfg"], "from_strokes": False, "fidelity": FREE, "faces": 0,
+                                  **ai, "seed": data.get("seed", ai["seed"])}
         if params:
             state[style] = params          # each style's settings are kept under its own name
             if style != styles.STENCIL and params.get("background_treatment", scene.KEEP) != scene.KEEP:

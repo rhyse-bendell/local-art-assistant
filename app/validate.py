@@ -103,6 +103,15 @@ def _subject():
     return f"the subject covers {(mask > 127).mean():.0%} of the test photo"
 
 
+def _faces():
+    from .core.imaging import load_rgb
+    from .faces import find
+    found = find.find(load_rgb(paths.FIXTURES_DIR / "made_up_people.jpg"))
+    if len(found) != 3:
+        raise RuntimeError(f"{len(found)} faces were found in a test photo of three people")
+    return "all three faces of the test photo were found"
+
+
 def _workflows():
     from .backends.comfy_client import build_workflow
     for preset in styles.AI_PRESETS.values():
@@ -183,6 +192,7 @@ def main(argv=None) -> int:
         report.check("Classical stencil", _stencil)
         report.check("Oil paint effect", _oil)
         report.check("Charcoal sketch", _charcoal)
+        report.check("Face finder", _faces)
         from .pipelines import subject
         if subject.available():
             report.check("Subject finder", _subject)

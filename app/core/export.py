@@ -17,6 +17,7 @@ class ExportOptions:
     png: bool = True               # stencils: black on white; paintings: full colour
     jpg: bool = False              # paintings
     suffix: str = ""
+    photo_name: bool = True        # False: file names don't tell what the photo was called
 
 
 def unique_path(path: Path) -> Path:
@@ -35,7 +36,7 @@ def export_run(project: Project, run: Run, target: Path, options: ExportOptions)
     data = run.data
     original = Path(project.image(data["source_image_id"])["original_name"]).stem
     suffix = f"_{ascii_slug(options.suffix)}" if options.suffix.strip() else ""
-    base = f"{ascii_slug(original, 60)}_{data['style']}_{data['method']}{suffix}"
+    base = f"{ascii_slug(original, 60) if options.photo_name else 'artwork'}_{data['style']}_{data['method']}{suffix}"
     primary = run.primary_output()
     written = []
 

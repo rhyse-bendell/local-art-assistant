@@ -164,8 +164,11 @@ class ExportDialog(QDialog):
         self.suffix.setPlaceholderText("Optional")
         form.addRow("Folder", _folder_row(self.target, self, "Choose the export folder"))
         form.addRow("Add to file names", self.suffix)
+        self.photo_name = QCheckBox("Use the photo's name in the file names", checked=True)
+        form.addRow(self.photo_name)
         layout.addLayout(form)
-        layout.addWidget(QLabel("Exports are copies. Existing files are never replaced."))
+        layout.addWidget(QLabel("Exports are copies. Existing files are never replaced.\nThey hold only the artwork: no photo, prompt, "
+                                "place, date or face data."))
         layout.addWidget(_buttons(self, "Export"))
 
     def scope(self) -> str:
@@ -173,7 +176,8 @@ class ExportDialog(QDialog):
 
     def options(self) -> ExportOptions:
         return ExportOptions(svg=self.svg.isChecked(), png_transparent=self.clear.isChecked(),
-                             png=self.png.isChecked(), jpg=self.jpg.isChecked(), suffix=self.suffix.text())
+                             png=self.png.isChecked(), jpg=self.jpg.isChecked(), suffix=self.suffix.text(),
+                             photo_name=self.photo_name.isChecked())
 
 
 class ArtifactsDialog(QDialog):
@@ -245,6 +249,8 @@ def describe_run(run) -> str:
             lines.append(f"{text}: {d[key]}")
     if d.get("mask"):
         lines.append(f"Subject mask: {d['mask'].get('kind') or 'manual'}, {d['mask'].get('mask_id')}")
+    if d.get("reference"):
+        lines.append(f"Made from the changed photo {d['reference']['name']} ({d['reference']['reference_id']}), not from the original")
     if d.get("error"):
         lines.append(f"Problem: {d['error']}")
     if size.get("width_mm"):

@@ -19,6 +19,7 @@ from app import paths  # noqa: E402
 from app.core.projects import Project  # noqa: E402
 from app.core.settings import Settings  # noqa: E402
 
+FIXTURES = paths.FIXTURES_DIR
 CAT = paths.FIXTURES_DIR / "cat.png"
 COFFEE = paths.FIXTURES_DIR / "coffee.png"
 
@@ -145,7 +146,7 @@ class FakeComfy:
             return {prompt_id: {"outputs": {"answer": {"text": [self.answer]}}, "status": {"status_str": status, "messages": []}}}
         if not messages and "find0" in workflow:
             return {prompt_id: {"outputs": self.cut(prompt_id, workflow), "status": {"status_str": status, "messages": []}}}
-        outputs = {} if messages else {"8": {"images": [
+        outputs = {} if messages else {"save" if "save" in workflow else "8": {"images": [
             {"filename": f"{prompt_id}.png", "subfolder": "faerie_art_lab", "type": "output"}]}}
         return {prompt_id: {"outputs": outputs, "status": {"status_str": status, "messages": messages}}}
 
@@ -176,7 +177,7 @@ class FakeComfy:
         """The uploaded picture with its colours inverted, plus embedded text like ComfyUI adds."""
         from PIL.PngImagePlugin import PngInfo
         workflow = self.prompts[name.removesuffix(".png")][1]
-        source = Image.open(BytesIO(self.uploads[workflow["2"]["inputs"]["image"].split("/")[1]])).convert("RGB")
+        source = Image.open(BytesIO(self.uploads[workflow["2" if "2" in workflow else "photo"]["inputs"]["image"].split("/")[1]])).convert("RGB")
         info = PngInfo()
         info.add_text("prompt", "secret prompt text")
         out = BytesIO()

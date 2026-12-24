@@ -4,6 +4,7 @@ import logging
 import random
 from pathlib import Path
 
+import cv2
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QByteArray, QLockFile, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
@@ -24,10 +25,12 @@ from .core.jobs import MAX_SEED, SETTINGS, SOURCE_SIDE, Job, JobCanceled, check_
 from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
+from .faces import store as faces
 from .pipelines import charcoal, oil, scene, stencil, subject
 from .widgets.controls import SUBJECTS, ControlsPanel, default_stencil
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
+from .widgets.faces import FaceDialog
 from .widgets.gallery import Gallery
 from .widgets.history import HistoryPanel, SaveChoiceDialog, TargetDialog, summary, title, when
 from .widgets.mask_editor import MaskEditor
@@ -307,6 +310,9 @@ class MainWindow(QMainWindow):
         self.controls.choose_target.connect(self.choose_targets)
         self.controls.edit_mask.connect(self.edit_mask)
         self.controls.pick.connect(self.pick_what_matters)
+        self.controls.identity_chosen.connect(self._identity_chosen)
+        self.controls.version_chosen.connect(self._version_chosen)
+        self.controls.change_face.connect(self.change_face)
         self.controls.subject_mode.activated.connect(lambda _i: self._subject_mode_chosen())
         self.results.picked.connect(self.show_run)
         self.results.action.connect(self._result_action)
@@ -692,6 +698,9 @@ class MainWindow(QMainWindow):
         masked = style == styles.STENCIL or SETTINGS[style](**{k: v for k, v in batches[0][1].items() if k != "ai"}).needs_mask
         if masked and not self._subjects_ready(image_ids, batches[0][1]["subject"]):
             return 0
+        references = self._references(image_ids)
+        if references is None:
+            return 0
         free = health.free_gb(self.project.folder)
         needed = 0.05 * len(image_ids) * len(batches) + 0.5
         if free is not None and free < needed and not self.confirm(
@@ -705,7 +714,7 @@ class MainWindow(QMainWindow):
         try:
             for method, params in batches:
                 for image_id in image_ids:
-                    own, extra = params, {"preset": self.controls.preset_name()}
+                    own, extra = params, {"preset": self.controls.preset_name(), **references[image_id]}
                     if masked:
                         own = {**params, "subject": self._subject_for(image_id, params["subject"])}
                         mask_id = masks.current_id(self.project, image_id, own["subject"])
@@ -952,11 +961,76 @@ class MainWindow(QMainWindow):
                 self.live.blockSignals(True)
                 self.controls.choose_subject(wanted)
                 self.live.blockSignals(False)
+        self._show_identity()
         self.refresh_view()
 
     def _subject_mode_chosen(self):
         if self.project and self.gallery.current_id():
             self.project.image(self.gallery.current_id())["subject_mode"] = self.controls.subject_mode.currentData()
+
+    # ---- faces ---------------------------------------------------------------------------
+
+    def _show_identity(self):
+        image_id = self.gallery.current_id()
+        if not self.project or not image_id:
+            self.controls.show_identity(faces.PRESERVE, [], None)
+            return
+        mode = faces.mode(self.project, image_id)
+        versions = [(r.name, r.id) for r in faces.references(self.project, image_id) if r.mode == mode]
+        self.controls.show_identity(mode, versions, self.project.image(image_id).get("reference_id"))
+
+    def _identity_chosen(self, mode: str):
+        image_id = self.gallery.current_id()
+        if self.project and image_id:
+            faces.set_mode(self.project, image_id, mode)
+            if mode != faces.PRESERVE and not self.project.image(image_id).get("reference_id"):
+                self.change_face()
+        self._identity_changed()
+
+    def _version_chosen(self, reference_id):
+        try:
+            faces.choose(self.project, self.gallery.current_id(), reference_id)
+        except ValueError as exc:
+            self.warn("Can't use this version", str(exc))
+        self._identity_changed()
+
+    def _identity_changed(self):
+        self._show_identity()
+        self._drop_preview(render=True)
+        self._render()
+        self._settings_edited()
+
+    def change_face(self):
+        """Reshape a face, or replace it with a made-up one, and choose what artwork is made from."""
+        image_id = self.gallery.current_id()
+        if not self.project or not image_id:
+            self.warn("No photo yet", "Add a photo first.")
+            return
+        mode = faces.mode(self.project, image_id)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            dialog = FaceDialog(self, self.project, image_id, self.runtime, faces.MORPH if mode == faces.PRESERVE else mode)
+        except (imaging.ImageError, OSError, cv2.error) as exc:
+            self.warn("Can't look at the faces of this photo", str(exc))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.run_dialog(dialog)
+        self._identity_changed()
+
+    def _references(self, image_ids: list[str]) -> dict | None:
+        """The changed photo each photo's artwork is made from. None, with a message, if one still has to be chosen."""
+        found, missing = {}, []
+        for image_id in image_ids:
+            try:
+                ref = faces.chosen(self.project, image_id)
+                found[image_id] = {"reference": ref.record()} if ref else {}
+            except faces.FaceError as exc:
+                missing.append(f"{self.project.image(image_id)['original_name']}: {exc}")
+        if missing:
+            self.warn("No changed face yet", "\n".join(missing[:8]))
+            return None
+        return found
 
     # ---- the subject mask ------------------------------------------------------------
 
@@ -1072,7 +1146,6 @@ class MainWindow(QMainWindow):
             return
         number = self._preview_number
         project, image_id = self.project, self.gallery.current_id()
-        path = project.source_path(image_id)
         style = self.controls.current_style()
         params = self.controls.parameters(styles.CLASSICAL)
         side = SOURCE_SIDE if style == styles.STENCIL else stencil.WORKING_SIDE
@@ -1096,6 +1169,8 @@ class MainWindow(QMainWindow):
         def work():
             try:
                 checkpoint()
+                changed = faces.chosen(project, image_id)
+                path = changed.file if changed else project.source_path(image_id)
                 if self._preview_source is None or self._preview_source[0] != (path, side):
                     self._preview_source = ((path, side), imaging.load_rgb(path, side))
                 rgb = self._preview_source[1]
@@ -1215,9 +1290,10 @@ class MainWindow(QMainWindow):
             method = latest.data["method"] if latest else self.controls.methods()[0]
             if self._preview or self._preview_problem:
                 method = styles.CLASSICAL
+            changed = self._changed_photo(image_id, None if self._preview or self._preview_problem else latest)
             layouts = {
-                "original": ([original], []),
-                "latest": ([original, item(method, latest)], [latest]),
+                "original": ([original, *changed], []),
+                "latest": ([original, *changed, item(method, latest)], [latest]),
                 "divider": ([original, item(method, latest)], [latest]),
                 "classical": ([item(styles.CLASSICAL, classical)], [classical]),
                 "ai": ([item(styles.AI, ai)], [ai]),
@@ -1242,6 +1318,17 @@ class MainWindow(QMainWindow):
         if enabled and self._selected_job():
             self.bottom_buttons["log"].setEnabled(True)
 
+    def _changed_photo(self, image_id: str, run) -> list[tuple]:
+        """The version with a changed face that the result was made from, or that the next one will be."""
+        if run:
+            used = run.data.get("reference")
+            if not used:
+                return []
+            ref = faces.reference(self.project, used["reference_id"])
+            return [(f"Changed photo: {used['name']}", str(ref.file) if ref else None, "This version was deleted.")]
+        ref = faces.reference(self.project, self.project.image(image_id).get("reference_id"))
+        return [(f"Changed photo: {ref.name}", str(ref.file), "")] if ref else []
+
     def _selected_job(self):
         items = self.jobs.selectedItems()
         return self.project.runs.get(items[0].data(Qt.ItemDataRole.UserRole)) if items else None
@@ -1259,7 +1346,15 @@ class MainWindow(QMainWindow):
                 info["mask_id"] = mask["mask_id"]
             elif mask.get("kind") == stencil.PICKED:
                 info.setdefault("auto_masks", {})[stencil.PICKED] = mask["mask_id"]
-        self.note("The settings of this result are back in the panel.")
+        used = run.data.get("reference")
+        if used and not faces.reference(self.project, used["reference_id"]):
+            faces.set_mode(self.project, run.data["source_image_id"], used["changes"][-1]["mode"])
+            info.pop("reference_id", None)
+            self.note(f"The settings are back, but the changed photo {used['name']} was deleted. Choose another one.")
+        else:
+            faces.choose(self.project, run.data["source_image_id"], used and used["reference_id"])
+            self.note("The settings of this result are back in the panel.")
+        self._show_identity()
 
     def view_run_log(self, run=None):
         run = run or self._selected_job() or (self.shown_runs[-1] if self.shown_runs else None)
