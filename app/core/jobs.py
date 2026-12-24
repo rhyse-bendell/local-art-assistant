@@ -18,7 +18,7 @@ from shared import lora_registry
 from .. import styles
 from ..backends.comfy_client import ComfyError, add_lora, add_subject_mask, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
-from ..pipelines import drawing, oil, painter, scene, stencil
+from ..pipelines import charcoal, drawing, oil, painter, scene, stencil
 from . import imaging, masks, things
 from .gpu_lock import training_is_running
 from .metadata import atomic_write_bytes, atomic_write_json, cached_sha256, sha256_file
@@ -80,13 +80,16 @@ class Job:
             raise JobCanceled
 
 
+SETTINGS = {styles.STENCIL: stencil.StencilParams, styles.OIL: oil.OilParams, styles.CHARCOAL: charcoal.CharcoalParams}
+
+
 def default_ai(style: str) -> dict:
     preset = styles.AI_PRESETS[style]
     return dataclasses.asdict(AIParams(**{k: preset[k] for k in ("denoise", "cfg", "from_strokes")}))
 
 
 def default_parameters(style: str, method: str) -> dict:
-    params = dataclasses.asdict(stencil.StencilParams() if style == styles.STENCIL else oil.OilParams())
+    params = dataclasses.asdict(SETTINGS[style]())
     if method == styles.AI:
         params["ai"] = default_ai(style)
     return params
@@ -100,7 +103,7 @@ def check_parameters(style: str, method: str, params: dict) -> None:
     if style == styles.STENCIL:
         stencil.StencilParams.from_saved(params)
     else:
-        oil.OilParams(**params)
+        SETTINGS[style](**params)
 
 
 def execute(job: Job, runtime: ComfyRuntime) -> None:
@@ -138,6 +141,9 @@ def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
         _save_stencil(job, result, prefix="")
         return
     full, _ = imaging.open_upright(source)
+    if run.data["style"] == styles.CHARCOAL:
+        _run_charcoal(job, full, charcoal.CharcoalParams(**params), runtime)
+        return
     settings = oil.OilParams(**params)
     limit = painter.WORKING_SIDE if settings.technique == "strokes" else oil.WORKING_SIDE
     rgb, mask = _to_paint(job, lambda side: np.asarray(imaging.fit(imaging.flatten(full), side)), settings, limit, runtime)
@@ -152,6 +158,23 @@ def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
     _finish(run, "outputs/oil_paint_effect.png",
             output_size={"pixels": [width, height], "source_pixels": list(full.size),
                          "reduced_from_source": max(full.size) > limit})
+
+
+def _run_charcoal(job: Job, full, settings: charcoal.CharcoalParams, runtime: ComfyRuntime) -> None:
+    run, limit = job.run, charcoal.WORKING_SIDE
+    rgb, mask = _to_paint(job, lambda side: np.asarray(imaging.fit(imaging.flatten(full), side)), settings, limit, runtime)
+    job.stage("Drawing with charcoal")
+    alone = mask if settings.background_treatment == scene.REMOVE else None
+    drawn = charcoal.process(rgb, settings, job.checkpoint, mask=alone)
+    job.stage("Saving")
+    for name, image in drawn.steps.items():
+        imaging.save(run.path(f"intermediates/{name}.png"), image)
+    imaging.save(run.path("outputs/charcoal_sketch.png"), drawn.rgb)
+    if drawn.clear is not None:
+        imaging.save(run.path("outputs/charcoal_sketch_transparent.png"), drawn.clear)
+    height, width = drawn.rgb.shape[:2]
+    _finish(run, "outputs/charcoal_sketch.png",
+            output_size={"pixels": [width, height], "source_pixels": list(full.size), "reduced_from_source": max(full.size) > limit})
 
 
 SVG_TITLE = "Faerie Art Lab stencil"  # no file names or people's names inside exported files
@@ -174,7 +197,7 @@ def _subject_mask(job: Job, kind: str, rgb, runtime: ComfyRuntime) -> np.ndarray
     return mask
 
 
-def _to_paint(job: Job, load, params: oil.OilParams, side: int, runtime: ComfyRuntime):
+def _to_paint(job: Job, load, params: oil.OilParams | charcoal.CharcoalParams, side: int, runtime: ComfyRuntime):
     """(photo to paint, mask or None): at most `side` pixels, with the background treated as chosen."""
     alone = params.needs_mask and params.background_treatment == scene.REMOVE      # it is cropped, so start with more pixels
     rgb = load(SOURCE_SIDE if alone else side)
@@ -187,11 +210,11 @@ def _to_paint(job: Job, load, params: oil.OilParams, side: int, runtime: ComfyRu
     return rgb, mask
 
 
-def _without_background(run: Run, painted, mask, params: oil.OilParams, name: str):
-    """The finished painting. If the background was to go, the subject on white, and a transparent copy beside it."""
+def _without_background(run: Run, painted, mask, params: oil.OilParams | charcoal.CharcoalParams, name: str):
+    """The finished picture. If the background was to go, the subject on plain paper, and a transparent copy beside it."""
     if mask is None or params.background_treatment != scene.REMOVE:
         return painted
-    painted, clear = scene.cut(painted, mask)
+    painted, clear = scene.cut(painted, mask, charcoal.PAPERS[params.paper] if isinstance(params, charcoal.CharcoalParams) else (255, 255, 255))
     imaging.save(run.path(f"{name}_transparent.png"), clear)
     return painted
 
@@ -258,7 +281,7 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         drawing_settings = stencil.StencilParams.from_saved(params)
         rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai, runtime)
     else:
-        painting = oil.OilParams(**params)
+        painting = SETTINGS[style](**params)
         rgb, mask = _to_paint(job, lambda side: imaging.load_rgb(source, side), painting, ai.max_side, runtime)
     grow = ai.max_side / max(rgb.shape[:2])
     if grow > 1:  # SDXL draws poorly below the size it was trained at, so small photos are enlarged
@@ -267,6 +290,10 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     if style == styles.OIL and ai.from_strokes:
         job.stage("Laying down brushstrokes")
         rgb, _ = oil.process(rgb, painting, job.checkpoint, side=ai.max_side)
+    if style == styles.CHARCOAL and ai.from_strokes:
+        job.stage("Drawing with charcoal")
+        alone = mask if painting.background_treatment == scene.REMOVE else None
+        rgb = charcoal.process(rgb, painting, job.checkpoint, side=ai.max_side, mask=alone).rgb
     staged = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
     imaging.save(run.path("inputs/staged.png"), staged)
 
@@ -330,10 +357,15 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         result = stencil.process(raw, drawing_settings, SVG_TITLE, already_drawn=True, checkpoint=job.checkpoint, mask=mask)
         _save_stencil(job, result, prefix="ai_")
     else:
-        alone = _without_background(run, raw, mask, painting, "outputs/ai_painting")
-        if alone is not raw:
-            imaging.save(run.path("outputs/ai_painting.png"), alone)
-        _finish(run, "outputs/ai_raw.png" if alone is raw else "outputs/ai_painting.png", output_size={"pixels": [width, height]})
+        name = "outputs/ai_painting"
+        finished = raw
+        if style == styles.CHARCOAL:
+            name = "outputs/ai_charcoal_sketch"
+            finished = charcoal.recolored(raw, painting, stretch=not ai.from_strokes)
+        finished = _without_background(run, finished, mask, painting, name)
+        if finished is not raw:
+            imaging.save(run.path(f"{name}.png"), finished)
+        _finish(run, "outputs/ai_raw.png" if finished is raw else f"{name}.png", output_size={"pixels": [width, height]})
 
 
 def _ai_starting_picture(job: Job, source, params: stencil.StencilParams, ai: AIParams, runtime: ComfyRuntime):

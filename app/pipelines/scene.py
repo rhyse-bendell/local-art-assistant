@@ -71,8 +71,9 @@ def prepare(rgb: np.ndarray, mask: np.ndarray | None, treatment: str, amount: in
     return np.round(np.clip(out, 0, 255)).astype(np.uint8), mask
 
 
-def cut(painted: np.ndarray, mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The painted subject alone: (on white, with a transparent background)."""
+def cut(painted: np.ndarray, mask: np.ndarray, paper=(255, 255, 255)) -> tuple[np.ndarray, np.ndarray]:
+    """The painted subject alone: (on plain paper, with a transparent background)."""
     alpha = edge(_fit(mask, painted.shape[:2]))
-    white = np.round(255 + (painted.astype(np.float32) - 255) * alpha[..., None]).astype(np.uint8)
-    return white, np.dstack([painted, np.round(alpha * 255).astype(np.uint8)])
+    ground = np.array(paper, np.float32)
+    alone = np.round(ground + (painted.astype(np.float32) - ground) * alpha[..., None]).astype(np.uint8)
+    return alone, np.dstack([painted, np.round(alpha * 255).astype(np.uint8)])

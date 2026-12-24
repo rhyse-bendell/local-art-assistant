@@ -9,7 +9,7 @@ from .. import styles
 from ..core import imaging
 from ..core.projects import ARCHIVED, CURRENT, SUPERSEDED
 from ..pipelines import stencil_presets
-from .controls import LOOKS, MODES, SUBJECTS
+from .controls import CHARCOAL_LOOKS, LOOKS, MODES, SUBJECTS
 
 STATES = {CURRENT: "Current", ARCHIVED: "Archived", SUPERSEDED: "Superseded"}
 COLUMNS = ("Result", "Version", "Made", "Method", "Settings", "Status", "Notes")
@@ -50,7 +50,8 @@ def summary(run) -> str:
         parts.append("made from line art")
     preset = data.get("preset")
     if preset and preset != "custom":
-        parts.append(stencil_presets.PRESETS[preset][0] if preset in stencil_presets.PRESETS else LOOKS.get(preset, preset))
+        looks = CHARCOAL_LOOKS if data["style"] == styles.CHARCOAL else LOOKS
+        parts.append(stencil_presets.PRESETS[preset][0] if preset in stencil_presets.PRESETS else looks.get(preset, preset))
     if data["style"] == styles.STENCIL:
         parts.append(p["detail"].replace("_", " "))
         if p.get("subject", "whole") != "whole":
@@ -60,11 +61,13 @@ def summary(run) -> str:
         parts.append(f"{p['width_mm'] / 25.4:.2g} in")
         if p.get("cut_safety", "moderate" if p.get("cut_safe", True) else "off") != "off":
             parts.append("cut-safe")
+    elif data["style"] == styles.CHARCOAL:
+        parts.append(f"{p['paper']} paper" + ("" if p["paper"] == "black" else f", {p['stick']} charcoal"))
     elif p.get("technique") == "strokes":
         parts.append(f"brush {p['stroke_size']}, detail {p['detail']}")
     else:
         parts.append(p.get("brush", ""))
-    if data["style"] == styles.OIL and p.get("background_treatment", "keep") != "keep" and p["subject"] != "whole":
+    if data["style"] != styles.STENCIL and p.get("background_treatment", "keep") != "keep" and p["subject"] != "whole":
         parts.append(f"{_subject(data, p)}, background {'softened' if p['background_treatment'] == 'soften' else 'removed'}")
     if "ai" in p:
         parts.append(f"change {p['ai']['denoise']:.2f}")

@@ -20,7 +20,7 @@ def open_upright(path: Path) -> tuple[Image.Image, int]:
     """Fully decode `path`; return an upright sRGB image (RGB, or RGBA if it has alpha) and its EXIF orientation."""
     try:
         with Image.open(path) as img:
-            if img.format not in SUPPORTED.values():
+            if img.format not in (*SUPPORTED.values(), "MPO"):       # MPO: a phone's JPG with a second picture behind it
                 raise ImageError(f"{img.format} content isn't supported (use JPG, PNG or WEBP)")
             orientation = int(img.getexif().get(0x0112, 1) or 1)
             icc = img.info.get("icc_profile")

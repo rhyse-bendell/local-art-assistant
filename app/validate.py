@@ -82,6 +82,18 @@ def _oil():
     return "repeatable, visibly changed"
 
 
+def _charcoal():
+    from .core.imaging import load_rgb
+    from .pipelines import charcoal
+    photo = load_rgb(paths.FIXTURES_DIR / "coffee.png")
+    first, second = (charcoal.process(photo, charcoal.CharcoalParams(), side=600).rgb for _ in range(2))
+    if not np.array_equal(first, second):
+        raise RuntimeError("two identical runs gave different pictures")
+    if first.std() < 20:
+        raise RuntimeError("the drawing is almost empty")
+    return "repeatable, with clear lights and darks"
+
+
 def _subject():
     from .core.imaging import load_rgb
     from .pipelines import stencil, subject
@@ -96,7 +108,7 @@ def _workflows():
     for preset in styles.AI_PRESETS.values():
         build_workflow(preset["workflow"], checkpoint="x", image="x", positive="x", negative="x",
                        seed=1, steps=1, denoise=0.5)
-    return "both AI templates are intact"
+    return "the AI templates are intact"
 
 
 def _ai_run(runtime, style: str, folder: Path):
@@ -170,6 +182,7 @@ def main(argv=None) -> int:
     if report.check("Desktop window library", _gui) & report.check("Oil paint filter", _oil_available):
         report.check("Classical stencil", _stencil)
         report.check("Oil paint effect", _oil)
+        report.check("Charcoal sketch", _charcoal)
         from .pipelines import subject
         if subject.available():
             report.check("Subject finder", _subject)

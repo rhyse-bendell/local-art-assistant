@@ -125,6 +125,20 @@ Start with a **Look** (Impressionist, Monet-like, Van Gogh-like, Soft or Small c
 - Scroll to zoom, drag to move, double-click to fit. All pictures move together.
 - The lists under the picture hold every current result. **Show** reveals the steps in between, such as the subject mask.
 
+## Charcoal sketches
+
+Choose **Charcoal Sketch** under *Style*. Pick a **Look** first, then change what you like. The preview follows.
+
+- **Paper** and **Charcoal** set the colors. On black paper, white chalk is used.
+- **Lines:** detail, how strong and wide the outlines are, and how sketchy. Raise *Detail* for faces.
+- **Shading and strokes:** how dark, how many layers, stroke width, length and angle, and *Smudging*. With *Shading* at 0 only lines are left.
+- **Light and dark:** brightness, contrast, how much paper stays bare, and white chalk on the lightest parts.
+- **Paper and finish:** grain, unfinished edges, dust and smears.
+
+To draw **just the subject**, set *Background* to *Remove it*, and use **Pick What Matters** to say what counts. You also get a copy with a transparent background.
+
+With AI, **Start from the drawing above** keeps the subject in place. Without it, the AI works from the photo, so only the paper and the charcoal color apply.
+
 ## AI paintings and stencils
 
 1. Fill in **What's in this photo?** in a few words, such as "a woman with long red hair, seen from behind". It's saved with each photo, and **Pick What Matters** fills it in if it's empty. Without it, the AI has to guess, and may paint something else.

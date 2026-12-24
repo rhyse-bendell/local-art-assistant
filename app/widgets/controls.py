@@ -11,7 +11,7 @@ from shared.lora_registry import FAMILY_NAMES, SDXL
 
 from .. import styles
 from ..core.jobs import MAX_SEED, default_ai
-from ..pipelines import painter, scene, stencil_presets, subject
+from ..pipelines import charcoal, painter, scene, stencil_presets, subject
 from ..pipelines.oil import OilParams
 from ..pipelines.stencil import (AUTO, CUT_LEVELS, DETAILED, LINE_ART, MANUAL, PERSON, PICKED, SILHOUETTE, WHOLE,
                                 StencilParams, upgrade)
@@ -39,6 +39,34 @@ FILTER_SLIDERS = ("brightness", "vibrance", "contrast")   # also used by the two
 MODES = {SILHOUETTE: "Silhouette", DETAILED: "Detailed stencil", LINE_ART: "Line art"}
 SUBJECTS = {PICKED: "What matters, picked with AI", AUTO: "Main subject, quick guess", PERSON: "Person, quick guess",
             MANUAL: "My corrected mask", WHOLE: "Whole image"}
+CHARCOAL_LOOKS = {"classic": "Classic charcoal", "quick": "Quick sketch, loose lines", "soft": "Soft and smudged",
+                  "dramatic": "Dramatic, deep blacks", "detailed": "Detailed study", "line": "Lines only",
+                  "chalk": "Charcoal and white chalk on kraft paper", "night": "White chalk on black paper", "custom": "Custom"}
+PAPER_NAMES = {"white": "White", "cream": "Cream", "gray": "Gray", "kraft": "Brown kraft", "black": "Black, with white chalk"}
+STICK_NAMES = {"black": "Black", "graphite": "Graphite gray", "sepia": "Sepia brown", "sanguine": "Red chalk"}
+SKETCH_LINES, SKETCH_STROKES, SKETCH_TONES, SKETCH_PAPER = "Lines", "Shading and strokes", "Light and dark", "Paper and finish"
+# (setting, section, label, tooltip, low, high)
+CHARCOAL_SLIDERS = (
+    ("detail", SKETCH_LINES, "Detail", "How many small shapes and faint lines are drawn. Raise it for faces.", 0, 100),
+    ("outline", SKETCH_LINES, "Outlines", "How strongly the edges of shapes are drawn.", 0, 100),
+    ("line_width", SKETCH_LINES, "Line width", "From a sharp point to a blunt stick.", 0, 100),
+    ("sketchiness", SKETCH_LINES, "Sketchiness", "Repeats the lines with an unsteady hand.", 0, 100),
+    ("shading", SKETCH_STROKES, "Shading", "How dark the shadows get. At 0 only lines are left.", 0, 100),
+    ("layers", SKETCH_STROKES, "Layers", "Few: open, quick strokes. Many: rich, even tones.", 0, 100),
+    ("stroke_size", SKETCH_STROKES, "Stroke width", "Use the point, or the broad side of the stick.", 0, 100),
+    ("stroke_length", SKETCH_STROKES, "Stroke length", "From short dabs to long sweeps.", 0, 100),
+    ("hatch_angle", SKETCH_STROKES, "Stroke angle", "In degrees. 0 is level, 90 is upright.", 0, 180),
+    ("follow_shapes", SKETCH_STROKES, "Follow shapes", "At 0 all strokes keep the angle. Higher, they wrap around shapes.", 0, 100),
+    ("smudging", SKETCH_STROKES, "Smudging", "Rubs the shading soft, as with a finger.", 0, 100),
+    ("brightness", SKETCH_TONES, "Brightness", "", -100, 100),
+    ("contrast", SKETCH_TONES, "Contrast", "", -100, 100),
+    ("highlights", SKETCH_TONES, "Bare paper", "How much of the light parts is left without charcoal.", 0, 100),
+    ("chalk", SKETCH_TONES, "White chalk", "Adds white chalk to the lightest parts. Shows best on colored paper.", 0, 100),
+    ("paper_grain", SKETCH_PAPER, "Paper grain", "How much the rough paper breaks up the charcoal.", 0, 100),
+    ("grain_size", SKETCH_PAPER, "Grain size", "From smooth drawing paper to coarse.", 0, 100),
+    ("edge_fade", SKETCH_PAPER, "Unfinished edges", "Lets the drawing run out towards the picture's edges.", 0, 100),
+    ("dust", SKETCH_PAPER, "Dust and smears", "Leaves traces of charcoal on the paper.", 0, 100),
+)
 OIL_BACKGROUNDS = {scene.KEEP: "Keep it", scene.SOFTEN: "Soften it", scene.REMOVE: "Remove it"}
 SAVE_MODES = {"new": "Always create new", "replace": "Replace active result", "ask": "Ask every time"}
 SUBJECT_PART, STRUCTURE, LINES, CUTTING = "Subject and mask", "Structure and tone", "Lines", "Cutting"
@@ -134,6 +162,20 @@ def applicable(now: dict, drawn: bool = True) -> set[str]:
         names |= {"min_line_mm", "min_gap_mm", "cut_priority"}
         if now["islands"] == "bridge":
             names |= {"bridge_mm", "bridge_strategy", "min_island_mm"}
+    return names
+
+
+def charcoal_applies(now: dict) -> set[str]:
+    """The charcoal sliders that change the drawing, given the others."""
+    names = {name for name, *_ in CHARCOAL_SLIDERS}
+    if not now["outline"]:
+        names -= {"line_width", "sketchiness"}
+    if not now["shading"]:
+        names -= {"layers", "stroke_size", "stroke_length", "hatch_angle", "follow_shapes", "smudging", "highlights"}
+    if now["paper"] == "black":
+        names -= {"chalk"}
+    if not now["paper_grain"] and not (now["chalk"] and now["paper"] != "black"):
+        names -= {"grain_size"}
     return names
 
 
@@ -255,10 +297,10 @@ class ControlsPanel(QWidget):
         outer.addWidget(self.cancel_button)
 
         for combo in (self.detail, self.islands, self.technique, self.brush, self.mode, self.subject_mode,
-                      self.background_treatment, self.stencil_look, self.oil_background):
+                      self.background_treatment, self.stencil_look, self.oil_background, self.paper, self.stick):
             combo.currentIndexChanged.connect(lambda _i: self._look_edited())
         self.cut_safety.currentIndexChanged.connect(lambda _i: self._cut_level_chosen())
-        for slider in (self.softness, *self.strokes.values()):
+        for slider in (self.softness, *self.strokes.values(), *self.sketch.values()):
             slider.valueChanged.connect(lambda _v: self._look_edited())
         for widget in self.stencil_controls.values():
             signal = widget.currentIndexChanged if isinstance(widget, QComboBox) else widget.valueChanged
@@ -379,6 +421,7 @@ class ControlsPanel(QWidget):
             self.oil_form.addRow(label, row)
             self.strokes[name], self._stroke_rows[name] = slider, row
         layout.addWidget(self.oil_box)
+        self._build_charcoal(layout)
 
         self.ai_box = QGroupBox("AI")
         form = QFormLayout(self.ai_box)
@@ -409,6 +452,30 @@ class ControlsPanel(QWidget):
         form.addRow(self.from_strokes)
         form.addRow(self.three)
         layout.addWidget(self.ai_box)
+
+    def _build_charcoal(self, layout):
+        self.charcoal_box = QGroupBox("Charcoal")
+        self.charcoal_form = form = QFormLayout(self.charcoal_box)
+        self.sketch_look = _combo(CHARCOAL_LOOKS)
+        self.sketch_look.setToolTip("Sets the controls below. You can change any of them afterwards.")
+        self.sketch_look.activated.connect(lambda _i: self._apply_sketch_look(self.sketch_look.currentData()))
+        self.paper, self.stick = _combo(PAPER_NAMES), _combo(STICK_NAMES)
+        for label, field in (("Look", self.sketch_look), ("Paper", self.paper), ("Charcoal", self.stick)):
+            field.setAccessibleName(label)
+            form.addRow(label, field)
+        layout.addWidget(self.charcoal_box)
+        names = dict.fromkeys(section for _, section, *_ in CHARCOAL_SLIDERS)
+        self.sketch_sections = {name: Section(name) for name in names}
+        self.sketch, self._sketch_rows = {}, {}
+        for name, section, label, tip, low, high in CHARCOAL_SLIDERS:
+            row, slider = _slider(low, high, 0)
+            row.setToolTip(tip)
+            slider.setAccessibleName(label)
+            self.sketch_sections[section].form.addRow(label, row)
+            self.sketch[name], self._sketch_rows[name] = slider, (self.sketch_sections[section].form, row)
+        for name, section in self.sketch_sections.items():
+            section.toggle.setChecked(name in (SKETCH_LINES, SKETCH_STROKES))
+            layout.addWidget(section)
 
     def _build_advanced(self, layout):
         self.oil_adv = QGroupBox("Oil paint effect, advanced")
@@ -486,10 +553,20 @@ class ControlsPanel(QWidget):
         advanced = self.advanced_toggle.isChecked()
         self.advanced_toggle.setArrowType(Qt.ArrowType.DownArrow if advanced else Qt.ArrowType.RightArrow)
         self.stencil_box.setVisible(stencil)
-        painting = not stencil and (classical or self.from_strokes.isChecked())
+        sketching = self.current_style() == styles.CHARCOAL
+        by_hand = classical or self.from_strokes.isChecked()        # our own picture is used, not only the AI's
+        painting = not stencil and not sketching and by_hand
+        self.charcoal_box.setVisible(sketching)      # paper and charcoal also color an AI drawing
+        self.charcoal_form.setRowVisible(self.sketch_look, by_hand)
+        self.charcoal_form.setRowVisible(self.stick, self.paper.currentData() != "black")
+        applies = charcoal_applies(self._read_charcoal())
+        for name, (form, row) in self._sketch_rows.items():
+            form.setRowVisible(row, name in applies)
+        for section in self.sketch_sections.values():
+            section.setVisible(sketching and by_hand)
         self.oil_box.setVisible(painting)
         self.ai_box.setVisible(ai)
-        self.from_strokes.setText("Start from the drawing above" if stencil else "Start from the brushwork above")
+        self.from_strokes.setText("Start from the drawing above" if stencil or sketching else "Start from the brushwork above")
         self.subject.setVisible(ai)
         self.subject_label.setVisible(ai)
         brushwork = self.technique.currentData() == "strokes"
@@ -497,7 +574,7 @@ class ControlsPanel(QWidget):
         self.oil_form.setRowVisible(self.look, brushwork)
         for name, row in self._stroke_rows.items():
             self.oil_form.setRowVisible(row, brushwork or name in FILTER_SLIDERS)
-        self._refresh_stencil(stencil, classical or self.from_strokes.isChecked(), not stencil)
+        self._refresh_stencil(stencil, by_hand, not stencil)
         self.advanced_toggle.setVisible(ai or painting)
         self.oil_adv.setVisible(painting and advanced)
         self.ai_adv.setVisible(ai and advanced)
@@ -565,7 +642,7 @@ class ControlsPanel(QWidget):
         self.subject_mode.setCurrentIndex(self.subject_mode.findData(kind))
 
     def preset_name(self) -> str:
-        return self.preset.currentData() if self.current_style() == styles.STENCIL else self.look.currentData()
+        return {styles.STENCIL: self.preset, styles.OIL: self.look, styles.CHARCOAL: self.sketch_look}[self.current_style()].currentData()
 
     def _look_edited(self):
         if self._restoring:
@@ -580,6 +657,28 @@ class ControlsPanel(QWidget):
         name = next((k for k, v in painter.PRESETS.items()
                      if dataclasses.asdict(painter.PainterParams(**v)) == now), "custom")
         self.look.setCurrentIndex(self.look.findData(name))
+        now = {k: v for k, v in self._read_charcoal().items() if k in self.sketch or k in ("paper", "stick")}
+        name = next((k for k in charcoal.PRESETS if self._sketch_look(k) == now), "custom")
+        self.sketch_look.setCurrentIndex(self.sketch_look.findData(name))
+
+    def _sketch_look(self, name: str) -> dict:
+        """All the settings of a look. The paper and the charcoal stay as they are, unless the look is about them."""
+        full = dataclasses.asdict(charcoal.CharcoalParams(**charcoal.PRESETS[name]))
+        kept = {"paper": self.paper.currentData(), "stick": self.stick.currentData()}
+        return {k: full[k] for k in self.sketch} | kept | {k: v for k, v in charcoal.PRESETS[name].items() if k in kept}
+
+    def _apply_sketch_look(self, name: str):
+        if name == "custom":
+            return
+        self._restoring = True
+        look = self._sketch_look(name)
+        for key, slider in self.sketch.items():
+            slider.setValue(look[key])
+        self.paper.setCurrentIndex(self.paper.findData(look["paper"]))
+        self._restoring = False
+        self._name_look()
+        self._refresh()
+        self.look_changed.emit()
 
     def _apply_look(self, name: str):
         if name == "custom":
@@ -669,19 +768,35 @@ class ControlsPanel(QWidget):
                 "background_treatment": self.oil_background.currentData(), "softness": self.softness.value(),
                 "subject": self.subject_mode.currentData()}
 
+    def _read_charcoal(self) -> dict:
+        return {**{name: slider.value() for name, slider in self.sketch.items()},
+                "paper": self.paper.currentData(), "stick": self.stick.currentData(),
+                "background_treatment": self.oil_background.currentData(), "softness": self.softness.value(),
+                "subject": self.subject_mode.currentData()}
+
+    def _write_charcoal(self, data: dict) -> None:
+        for name, slider in self.sketch.items():
+            slider.setValue(data[name])
+        self.paper.setCurrentIndex(self.paper.findData(data["paper"]))
+        self.stick.setCurrentIndex(self.stick.findData(data["stick"]))
+        self._name_look()
+
+    def _write_background(self, data: dict) -> None:
+        """Paintings and sketches share this choice. The subject is shared with stencils too, and set there."""
+        self.oil_background.setCurrentIndex(self.oil_background.findData(data["background_treatment"]))
+        self.softness.setValue(data["softness"])
+
     def _write_oil(self, data: dict) -> None:
         self.brush.setCurrentIndex(self.brush.findData(data["brush"]))
         for name, slider in self.strokes.items():
             slider.setValue(data[name])
         self._name_look()
         self.technique.setCurrentIndex(self.technique.findData(data["technique"]))
-        self.oil_background.setCurrentIndex(self.oil_background.findData(data["background_treatment"]))
-        self.softness.setValue(data["softness"])        # the subject is shared with stencils, and set there
 
     def parameters(self, method: str) -> dict:
         """The parameters to record for one run of the current style."""
         stencil = self.current_style() == styles.STENCIL
-        params = self._read_stencil() if stencil else self._read_oil()
+        params = self._read_stencil() if stencil else self._read_charcoal() if self.current_style() == styles.CHARCOAL else self._read_oil()
         if method == styles.AI:
             params["ai"] = self._read_ai()
         return params
@@ -694,7 +809,7 @@ class ControlsPanel(QWidget):
         self._ai_by_style[self._style] = self._read_ai()
         return {"style": self.current_style(), "method": self.current_method(),
                 "guidance": self.guidance.toPlainText(), "stencil": self._read_stencil(),
-                "oil": self._read_oil(), "ai": {k: dict(v) for k, v in self._ai_by_style.items()}}
+                "oil": self._read_oil(), "charcoal": self._read_charcoal(), "ai": {k: dict(v) for k, v in self._ai_by_style.items()}}
 
     def restore(self, state: dict) -> None:
         """Apply saved settings; anything missing or unknown falls back to the defaults."""
@@ -702,7 +817,11 @@ class ControlsPanel(QWidget):
         ai = state.get("ai", {})
         self._ai_by_style = {s: {**default_ai(s), **ai.get(s, {})} for s in styles.AI_PRESETS}
         self._write_stencil({**default_stencil(), **upgrade(state.get("stencil", {}))})
-        self._write_oil({**dataclasses.asdict(OilParams()), **state.get("oil", {})})
+        painting = {**dataclasses.asdict(OilParams()), **state.get("oil", {})}
+        sketch = {**dataclasses.asdict(charcoal.CharcoalParams()), **state.get("charcoal", {})}
+        self._write_oil(painting)
+        self._write_charcoal(sketch)
+        self._write_background(sketch if state.get("style") == styles.CHARCOAL else painting)
         self.guidance.setPlainText(state.get("guidance", ""))
         style, method = state.get("style", styles.STENCIL), state.get("method", styles.CLASSICAL)
         self._write_ai(self._ai_by_style[self._style])
@@ -722,8 +841,8 @@ class ControlsPanel(QWidget):
             self.three.setChecked(False)
             state["ai"][style] = {"cfg": data.get("cfg") or default_ai(style)["cfg"], "from_strokes": False, **ai, "seed": data.get("seed", ai["seed"])}
         if params:
-            state["stencil" if style == styles.STENCIL else "oil"] = params
-            if style == styles.OIL and params.get("background_treatment", scene.KEEP) != scene.KEEP:
+            state[style] = params          # each style's settings are kept under its own name
+            if style != styles.STENCIL and params.get("background_treatment", scene.KEEP) != scene.KEEP:
                 state["stencil"]["subject"] = params["subject"]
         state.update(style=style, method=data["method"], guidance=data["user_guidance"])
         self.restore(state)

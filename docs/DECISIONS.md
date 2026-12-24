@@ -38,6 +38,13 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - Stroke sizes are relative to the picture, so the small live preview matches the full-size result.
 - Stroke placement uses a fixed random seed, so the same settings give the same picture.
 
+## Charcoal sketches
+
+- Strokes are laid until each spot is as dark as planned, broad to fine. The paper's grain then decides where charcoal catches. A filter over the photo would show no strokes.
+- With the background removed, only the subject is drawn. Nothing is cut out afterwards, so strokes may run a little past the edge.
+- An AI drawing is put into the chosen paper and charcoal colors afterwards, because SDXL adds tints of its own.
+- It shares the background and subject settings with paintings. A slider that would do nothing is hidden, and a test checks both directions.
+
 ## Jobs and data
 
 - One CPU worker and one AI worker. A slow AI job never delays classical work.

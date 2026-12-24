@@ -67,6 +67,17 @@ def test_sideways_phone_photo_is_turned_upright(project, tmp_path):
     assert upright[5, 20, 0] > 200 and upright[55, 20, 0] < 60
 
 
+def test_phone_jpg_with_a_second_picture_opens(project, tmp_path):
+    from PIL import Image
+    first, second = (Image.new("RGB", (80, 60), color) for color in ("red", "blue"))
+    first.save(tmp_path / "phone.jpg", format="MPO", save_all=True, append_images=[second])
+    added = project.import_paths([tmp_path / "phone.jpg"]).added
+    assert len(added) == 1
+    from app.core.imaging import load_rgb
+    red, _, blue = load_rgb(project.source_path(added[0]))[30, 40]
+    assert red > 200 and blue < 50, "the main picture is used"
+
+
 def test_exports_drop_exif(tmp_path):
     exif = Image.Exif()
     exif[0x010E] = "private caption"

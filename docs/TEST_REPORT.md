@@ -1,4 +1,13 @@
-# Test report, 23 December 2026
+# Test report, 24 December 2026
+
+## Version 0.6.0: charcoal sketches
+
+| What | Result |
+|---|---|
+| All eight looks on one photo, and the classic look on four more pictures | Looked at by eye: visible strokes and grain, and the face stays recognizable. Small faces in busy photos lose detail |
+| Every slider changes the drawing, hidden ones don't | Automated |
+| Only the subject, transparent copy, live preview, reuse of settings | Automated, and one result looked at by eye |
+| The AI version | Automated with a stand-in for ComfyUI only. **How a real SDXL charcoal drawing looks is not tested** |
 
 ## Version 0.5.0: pick what matters in a photo
 

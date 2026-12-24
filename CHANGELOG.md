@@ -1,5 +1,14 @@
 # Changes
 
+## 0.6.0, 24 December 2026: charcoal sketches
+
+Just run `git pull`. Setup doesn't need to run again.
+
+- **New style, Charcoal Sketch**, with eight ready-made looks, five papers, four charcoal colors, 19 sliders and a live preview.
+- **Just the subject:** keep, soften or remove the background, and use Pick What Matters, as for paintings. Removing also saves a transparent copy.
+- **AI version:** the local AI redraws your charcoal drawing. The result always gets the paper and charcoal color you chose.
+- **Fixed:** some phone photos (JPGs with a second picture inside) were refused.
+
 ## 0.5.0, 23 December 2026: pick what matters in a photo
 
 **After updating, run `scripts\Setup_Art_Lab.bat` once.** It adds two local AI models, 7 or 12 GB depending on your card, and asks first.

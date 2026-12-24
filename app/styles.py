@@ -1,12 +1,13 @@
-"""The two style presets: names, AI prompts and defaults."""
+"""The style presets: names, AI prompts and defaults."""
 
-STENCIL, OIL = "stencil", "oil"
+STENCIL, OIL, CHARCOAL = "stencil", "oil", "charcoal"
 CLASSICAL, AI = "classical", "ai"
 
-STYLE_LABELS = {STENCIL: "Cricut Stencil / Line Art", OIL: "Impressionist Oil Painting"}
+STYLE_LABELS = {STENCIL: "Cricut Stencil / Line Art", OIL: "Impressionist Oil Painting", CHARCOAL: "Charcoal Sketch"}
 RESULT_LABELS = {
     (STENCIL, CLASSICAL): "Classical stencil", (STENCIL, AI): "AI stencil",
     (OIL, CLASSICAL): "Oil Paint Effect", (OIL, AI): "AI Impressionist Painting",
+    (CHARCOAL, CLASSICAL): "Charcoal sketch", (CHARCOAL, AI): "AI charcoal sketch",
 }
 
 AI_PRESETS = {
@@ -29,6 +30,14 @@ AI_PRESETS = {
         # Repainting our own brushstroke version needs far less change than turning a photo into paint,
         # so the subject survives.
         "denoise": 0.38, "cfg": 6.0, "from_strokes": True,
+    },
+    CHARCOAL: {
+        "workflow": "sdxl_img2img_impressionist_api.json",      # the same steps; the words make the difference
+        "positive": "charcoal drawing on textured paper, expressive hand-drawn charcoal strokes, smudged shading, deep blacks, "
+                    "strong light and shadow, visible paper grain, fine art sketch, monochrome",
+        "negative": "color, photograph, photorealistic, smooth digital art, 3d render, cartoon, anime, oil paint, text, "
+                    "watermark, signature, frame, deformed, blurry, low quality",
+        "denoise": 0.4, "cfg": 6.0, "from_strokes": True,
     },
 }
 

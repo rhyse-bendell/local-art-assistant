@@ -191,8 +191,8 @@ def test_the_cutting_model_is_not_offered_for_painting(settings, seen):
 # ---- results -----------------------------------------------------------------------------
 
 
-def paint(settings, project, photo, method=styles.CLASSICAL, **params):
-    run = project.create_run(photo, styles.OIL, method, {**default_parameters(styles.OIL, method), **params})
+def paint(settings, project, photo, method=styles.CLASSICAL, style=styles.OIL, **params):
+    run = project.create_run(photo, style, method, {**default_parameters(style, method), **params})
     scheduler = RunScheduler(ComfyRuntime(settings), lambda job: None)
     scheduler.submit([Job(project, run)])
     while scheduler.active():

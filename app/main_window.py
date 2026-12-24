@@ -20,11 +20,11 @@ from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
 from .core import imaging, masks, things
-from .core.jobs import MAX_SEED, SOURCE_SIDE, Job, JobCanceled, check_parameters
+from .core.jobs import MAX_SEED, SETTINGS, SOURCE_SIDE, Job, JobCanceled, check_parameters
 from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
-from .pipelines import oil, scene, stencil, subject
+from .pipelines import charcoal, oil, scene, stencil, subject
 from .widgets.controls import SUBJECTS, ControlsPanel, default_stencil
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
@@ -689,7 +689,7 @@ class MainWindow(QMainWindow):
         except ValueError as exc:
             self.warn("Check the settings", str(exc))
             return 0
-        masked = style == styles.STENCIL or oil.OilParams(**{k: v for k, v in batches[0][1].items() if k != "ai"}).needs_mask
+        masked = style == styles.STENCIL or SETTINGS[style](**{k: v for k, v in batches[0][1].items() if k != "ai"}).needs_mask
         if masked and not self._subjects_ready(image_ids, batches[0][1]["subject"]):
             return 0
         free = health.free_gb(self.project.folder)
@@ -1102,12 +1102,16 @@ class MainWindow(QMainWindow):
                 if style == styles.STENCIL:
                     show_drawing(rgb)
                 else:
-                    settings = oil.OilParams(**params)
+                    settings = SETTINGS[style](**params)
                     mask = masks.get(project, image_id, settings.subject, rgb)[0] if settings.needs_mask else None
                     rgb, mask = scene.prepare(rgb, mask, settings.background_treatment, settings.softness)
-                    picture, _ = oil.process(rgb, settings, checkpoint, side=900)
-                    if mask is not None and settings.background_treatment == scene.REMOVE:
-                        picture = scene.cut(picture, mask)[0]
+                    alone = mask if settings.background_treatment == scene.REMOVE else None
+                    if style == styles.CHARCOAL:
+                        picture = charcoal.process(rgb, settings, checkpoint, side=1100, mask=alone).rgb
+                    else:
+                        picture, _ = oil.process(rgb, settings, checkpoint, side=900)
+                        if alone is not None:
+                            picture = scene.cut(picture, alone)[0]
                     self.bridge.preview_ready.emit(number, picture, "", "Live preview (not saved)")
             except JobCanceled:
                 pass
