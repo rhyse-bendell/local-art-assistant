@@ -1,5 +1,17 @@
 # Test report, 25 December 2026
 
+## Version 0.8.0: variations
+
+| What | Result |
+|---|---|
+| Batches of ten: charcoal on three photos, oil on two (made-up people) | Looked at by eye: clearly different papers, strokes and colors. Faces lose detail in broad-brush and quick looks |
+| Eight detailed stencils of one dark portrait | Differ less than charcoal and oil. *Very different* therefore mixes the three kinds of stencil |
+| Five AI variations of one portrait with the real SDXL at 768 px, without separate face drawing | Clearly different, and the same man in all five |
+| Saved settings make the same picture again, for each style and method | Automated. ComfyUI is a stand-in here, so identical AI pictures on a real card are not proven |
+| Folder, button, loading settings, bad files, canceling, deleting, older results | Automated |
+
+**Not tested:** a large AI batch on a real NVIDIA card.
+
 ## Version 0.7.0: faces
 
 All pictures were made with the real models, SDXL and FLUX.2 klein 4B, on a test machine **without** a graphics card. Every person in them is made up. Pictures were judged by eye. "Likeness" is a face recognition score used only for testing: 1 is the same picture, and it isn't proof that nobody is recognizable.
