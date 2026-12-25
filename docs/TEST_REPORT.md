@@ -1,5 +1,16 @@
 # Test report, 25 December 2026
 
+## Version 0.9.0: simple pencil sketches
+
+| What | Result |
+|---|---|
+| Classical sketches of a portrait, a group of three, a cat, food, plants and a drawn fairy, in up to seven looks | Looked at by eye: clean lines, clear faces, little clutter. A busy background still adds some loose lines, unless it is removed |
+| Ten variations of one portrait | Clearly different, and the same man in all ten |
+| AI sketches with the real SDXL at 768 px, a portrait and a group | Faithful to the lines. With *Keep faces true*, on by default, all three faces in the group kept their likeness. Without it they lost it |
+| Repeatable, every slider has an effect, lines follow a known shape, texture is left out, only the subject, panel, AI steps with a stand-in | Automated |
+
+**Not tested:** real photos taken by a user, and speed on a real NVIDIA card.
+
 ## Version 0.8.0: variations
 
 | What | Result |
