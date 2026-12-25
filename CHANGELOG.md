@@ -1,6 +1,6 @@
 # Changes
 
-## 0.7.0, 24 December 2026: faces
+## 0.7.0, 25 December 2026: faces
 
 **After updating, run `scripts\Setup_Art_Lab.bat` once** if you want made-up faces. It adds local AI models, about 8 GB, and asks first. Everything else works after `git pull` alone.
 

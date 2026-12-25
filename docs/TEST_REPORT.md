@@ -1,4 +1,24 @@
-# Test report, 24 December 2026
+# Test report, 25 December 2026
+
+## Version 0.7.0: faces
+
+All pictures were made with the real models, SDXL and FLUX.2 klein 4B, on a test machine **without** a graphics card. Every person in them is made up. Pictures were judged by eye. "Likeness" is a face recognition score used only for testing: 1 is the same picture, and it isn't proof that nobody is recognizable.
+
+| What | Result |
+|---|---|
+| AI charcoal as before, one woman in costume, seed 77 | Reproduced the problem: the smile became a blank stare, and the staff and earring were lost |
+| The same with a structure guide (ControlNet) | Staff and earring better, face still wrong. Not included |
+| The same with High Fidelity, through the app | Smile, eyes, hair, earring and costume match the photo. The face has the drawing's grain |
+| Creative Interpretation, same seed | A freer drawing of a different-looking woman. The leaf on the dress is gone |
+| AI oil painting of three people, through the app | All three recognizable. Without face keeping, their faces were distorted |
+| Morph, three photos | Natural at normal strengths, background stays straight |
+| Made-up face, two women looking at the camera | Different person, same smile, light, hair and earrings, no visible seam. Likeness to the original 0.45 to 0.52 |
+| Made-up face, man in hard side light with his head turned 38 degrees | Convincing, but he still resembles the original (0.66 and 0.67) and looks in another direction. With a description of the new person: 0.58. The app now warns |
+| A kept person in a second photo | Freckles and eye color come back. Likeness 0.62 and 0.61, against 0.46 and 0.48 for new people in the same place. One person and one photo were tried |
+| Finding, choosing, masks, versions, deleting, export, a missing version, the window | Automated, on Linux and Windows. ComfyUI is a stand-in in these tests |
+| Setup on a clean Windows machine | One question. Small stand-in files took the place of the large models |
+
+**Not tested:** speed and memory on a real NVIDIA card, real people's photos in the AI steps, LoRAs together with face keeping, strong profiles, and covered faces. The grain and brushstroke step was tuned after the renders and applied to the saved AI pictures, so the very last version has not been run in one go with the real model.
 
 ## Version 0.6.0: charcoal sketches
 

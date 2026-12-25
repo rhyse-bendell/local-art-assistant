@@ -260,7 +260,7 @@ class FaceDialog(QDialog):
         self.person.currentIndexChanged.connect(lambda _i: self._refresh())
         self.who = QLineEdit(maxLength=300)
         self.who.setPlaceholderText("a woman of about fifty with freckles")
-        self.who.setToolTip("Optional. Without it, a person of about the same age is made up.")
+        self.who.setToolTip("Optional. Without it, a person of about the same age is made up.\nThe more you ask for that differs, such as age or nose, the less the new face resembles the old one.")
         self.count = QSpinBox(minimum=1, maximum=MOST_AT_ONCE, value=2)
         self.side = _combo({1024: "1024 px, finest", 768: "768 px, faster"})
         form.addRow("Person", self.person)

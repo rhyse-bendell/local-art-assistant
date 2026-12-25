@@ -122,6 +122,8 @@ def _judged(face: Face, rgb: np.ndarray) -> Face:
         face.problems.append(f"The face is only {round(face.size)} pixels high, so there is little detail to go by.")
     if abs(face.turned) > 50:
         face.problems.append("The face is seen from the side. Faces turned this far often come out wrong.")
+    elif abs(face.turned) > 32:
+        face.problems.append("The head is turned. A made-up face may look in another direction, or still resemble this person.")
     if x < 0 or y < 0 or x + w > rgb.shape[1] or y + h > rgb.shape[0]:
         face.problems.append("Part of the face is outside the photo.")
     inside = rgb[max(0, y):y + h, max(0, x):x + w]

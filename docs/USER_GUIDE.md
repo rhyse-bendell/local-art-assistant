@@ -185,7 +185,7 @@ To change several people, pick the version with the first change under *Begin wi
 ### Good to know
 
 - **A changed face doesn't make anyone anonymous.** Hair, body, clothes, tattoos, the place and the original photo can still tell who it is.
-- It works best with faces that look roughly at the camera, are sharp and at least about 100 pixels high. Strong profiles, hands or hair over the face, blur and tiny faces give weaker results. The window warns you.
+- It works best with faces that look roughly at the camera, are sharp and at least about 100 pixels high. Strong profiles, hands or hair over the face, blur and tiny faces give weaker results. With a turned head, a new face may look in another direction or still resemble the person. Describing somebody quite different helps. The window warns you.
 - Hair, ears and neck stay as they are.
 - **Delete Version…** and **Delete All Face Data…** remove changed photos, portraits, outlines and named people from your disk. Finished artwork stays until you delete it.
 - Everything runs on your PC. Exports hold only the artwork. Untick **Use the photo's name in the file names** to leave that out too.
