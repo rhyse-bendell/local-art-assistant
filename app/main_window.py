@@ -2,6 +2,7 @@
 
 import logging
 import random
+from itertools import zip_longest
 from pathlib import Path
 
 import cv2
@@ -20,7 +21,7 @@ from . import APP_NAME, styles
 from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
-from .core import imaging, masks, things
+from .core import imaging, masks, pictures, things, variations
 from .core.jobs import MAX_SEED, SETTINGS, SOURCE_SIDE, Job, JobCanceled, check_parameters
 from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
         self._preview = None           # name of the preview on screen
         self._preview_title = ""
         self._preview_problem = ""
+        self._batches: dict[str, str] = {}     # photo -> the folder of its latest variations
         self._targets: dict[tuple, str] = {}   # (photo, style, method) -> the result the user chose to replace
         self._session_saving = ""      # the answer to 'Ask every time', if it is to be remembered
         self._comparing: list = []     # results picked for comparison
@@ -252,8 +254,9 @@ class MainWindow(QMainWindow):
                 ("export_all", "Export All…", lambda: self.export_dialog(ExportDialog.ALL)),
                 ("artifacts", "Open Artifacts", self.artifacts_dialog),
                 ("project_folder", "Open Project Folder", lambda: show_in_file_manager(self.project.folder)),
-                ("output_folder", "Open Selected Output Folder", self.open_output_folder),
+                ("pictures", "Open Pictures Folder", self.open_pictures),
                 ("reuse", "Reuse These Settings", self.reuse_settings),
+                ("load", "Load Settings from Picture…", self.load_settings),
                 ("log", "View Log", self.view_run_log)):
             button = QPushButton(text)
             button.clicked.connect(lambda _checked=False, h=handler: h())
@@ -300,6 +303,8 @@ class MainWindow(QMainWindow):
             combo.activated.connect(lambda _i: self._view_chosen(runs=True))
         self.artifact.activated.connect(lambda _i: self._render())
         self.controls.process_requested.connect(self.process_selected)
+        self.controls.variations_requested.connect(self.make_variations)
+        self.controls.folder_requested.connect(self.open_pictures)
         self.controls.cancel_requested.connect(self.cancel_jobs)
         self.controls.configure_ai.connect(lambda: self.settings_dialog(1))
         self.controls.style_changed.connect(lambda _s: self.refresh_view())
@@ -477,6 +482,7 @@ class MainWindow(QMainWindow):
         self.context_label.setText(f"{project.name}  /  Art Studio" if project else "Art Studio")
         self.project_label.setText(project.name if project else "No project open")
         self._targets.clear()
+        self._batches.clear()
         self.controls.save_here.setChecked(bool(project and project.data.get("save_mode")))
         self.controls.save_mode.setCurrentIndex(max(0, self.controls.save_mode.findData(self.save_mode())))
         self.gallery.clear()
@@ -552,6 +558,8 @@ class MainWindow(QMainWindow):
         else:
             self.count_label.setText(f"{total} of {MAX_IMAGES} photos, {len(checked)} ticked")
         self.controls.process_button.setEnabled(bool(self._ids_to_process()))
+        self.controls.variation_button.setEnabled(bool(self._ids_to_process()))
+        self.controls.folder_button.setEnabled(bool(self.gallery.current_id()))
         self.controls.process_button.setText(f"Process {len(checked)} Ticked Photo{'' if len(checked) == 1 else 's'}"
                                              if checked else "Process This Photo")
         self._update_saving()
@@ -689,8 +697,38 @@ class MainWindow(QMainWindow):
                 params["ai"]["seed"] = random.randrange(MAX_SEED)  # shared, so only the strength differs
             batches += [(method, params if s is None else {**params, "ai": {**params["ai"], "denoise": s}})
                         for s in strengths]
+        return self._start(style, [(method, params, "", {"preset": self.controls.preset_name()}) for method, params in batches],
+                           image_ids, lambda: self._saving_plan([(i, style, m) for i in image_ids for m in methods]))
+
+    def make_variations(self) -> int:
+        """Many versions of each photo with settings thought up by chance. They are always new results."""
+        image_ids = self._ids_to_process()
+        if not self.project or not image_ids:
+            self.warn("No photos yet", "Add a photo first.")
+            return 0
+        c = self.controls
+        style, methods, count = c.current_style(), c.methods(), c.variation_count.value()
+        shares = [count] if len(methods) == 1 else [count - count // 2, count // 2]
         try:
-            for method, params in batches:
+            made = [[(method, v) for v in variations.think_up(style, method, c.parameters(method), share,
+                                                              c.variation_reach.currentData(), random.randrange(MAX_SEED))]
+                    for method, share in zip(methods, shares, strict=True)]
+        except ValueError as exc:
+            self.warn("Check the settings", str(exc))
+            return 0
+        if count * len(image_ids) > 60 and not self.confirm(
+                "Many pictures", f"This makes {count * len(image_ids)} pictures: {count} for each of {len(image_ids)} photos. Continue?"):
+            return 0
+        turns = [each for pair in zip_longest(*made) for each in pair if each]        # classical and AI take turns
+        batches = [(method, v.params, v.words, {"variation": {"number": number, "count": count, "label": v.label}})
+                   for number, (method, v) in enumerate(turns, 1)]
+        return self._start(style, batches, image_ids, dict, in_folder=True)
+
+    def _start(self, style: str, batches: list, image_ids: list[str], saving, in_folder: bool = False) -> int:
+        """Queue one run per photo and batch. A batch is (method, parameters, words added to the guidance, extra data).
+        `saving` returns what to replace, or None to stop. `in_folder`: the pictures of each photo go into a folder of their own."""
+        try:
+            for method, params, _words, _extra in batches:
                 check_parameters(style, method, params)
         except ValueError as exc:
             self.warn("Check the settings", str(exc))
@@ -706,21 +744,26 @@ class MainWindow(QMainWindow):
         if free is not None and free < needed and not self.confirm(
                 "Low disk space", f"Only {free} GB is free, and this batch may need about {needed:.1f} GB. Continue?"):
             return 0
-        targets = self._saving_plan([(image_id, style, method) for image_id in image_ids for method in methods])
+        targets = saving()
         if targets is None:
             return 0
         guidance = self.controls.guidance.toPlainText()
         jobs = []
         try:
-            for method, params in batches:
+            folders = {i: pictures.new_batch(self.project, i, style) for i in image_ids} if in_folder else {}
+            self._batches.update(folders)
+            for method, params, words, more in batches:
                 for image_id in image_ids:
-                    own, extra = params, {"preset": self.controls.preset_name(), **references[image_id]}
+                    own, extra = params, {**more, **references[image_id]}
+                    if in_folder:
+                        extra["variation"] = {**more["variation"], "folder": folders[image_id]}
                     if masked:
                         own = {**params, "subject": self._subject_for(image_id, params["subject"])}
                         mask_id = masks.current_id(self.project, image_id, own["subject"])
                         if mask_id and own["subject"] in (stencil.MANUAL, stencil.PICKED):
                             extra["mask"] = {"mask_id": mask_id}      # a later correction must not change this run
-                    run = self.project.create_run(image_id, style, method, own, guidance,
+                    run = self.project.create_run(image_id, style, method, own,
+                                                  ", ".join(t for t in (guidance.strip(), words) if t) if words else guidance,
                                                   replaces=targets.get((image_id, style, method)), **extra)
                     jobs.append(Job(self.project, run))
             self._remember_controls()
@@ -1312,8 +1355,8 @@ class MainWindow(QMainWindow):
             self.details.setPlainText("\n\n".join(describe_run(r) for r in self.shown_runs) or
                                       f"{info['original_name']}: {info['width']} × {info['height']} px")
         for name, button in self.bottom_buttons.items():
-            button.setEnabled(enabled and (name in ("artifacts", "project_folder") or
-                                           (bool(self.shown_runs) if name in ("output_folder", "reuse", "log")
+            button.setEnabled(enabled and (name in ("artifacts", "project_folder", "load") or
+                                           (bool(self.shown_runs) if name in ("reuse", "log")
                                             else any(r.status == COMPLETED for r in self.project.runs.values()))))
         if enabled and self._selected_job():
             self.bottom_buttons["log"].setEnabled(True)
@@ -1363,9 +1406,47 @@ class MainWindow(QMainWindow):
             text = path.read_text(encoding="utf-8") if path.is_file() else "No log was written."
             TextDialog(self, "Run log", f"{describe_run(run)}\n\n{text}").exec()
 
-    def open_output_folder(self):
-        if self.shown_runs:
-            show_in_file_manager(self.shown_runs[-1].primary_output() or self.shown_runs[-1].folder)
+    def open_pictures(self):
+        """Open the folder with this photo's finished pictures, at the one on screen."""
+        image_id = self.gallery.current_id()
+        if not self.project or not image_id:
+            self.warn("No photo yet", "Add a photo first.")
+            return
+        folder, batch = pictures.folder_of(self.project, image_id), self._batches.get(image_id)
+        running = any((j.run.data.get("variation") or {}).get("folder") == batch for j in self.scheduler.active()) if batch else False
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            pictures.keep_all(self.project, image_id)
+        except OSError as exc:
+            self.warn("Can't make the pictures folder", str(exc))
+            return
+        shown = next((self.project.folder / r.data["picture"] for r in reversed(self.shown_runs) if r.data.get("picture")), None)
+        if running and (folder / batch).is_dir() and (shown is None or shown.parent.name != batch):
+            shown = folder / batch             # a batch is being made, and an older picture is on screen
+        show_in_file_manager(shown if shown and shown.exists() else folder)
+
+    def load_settings(self):
+        """Put the settings that made a picture back in the panel, for any photo."""
+        start = pictures.folder_of(self.project, self.gallery.current_id()) if self.gallery.current_id() else self.project.folder
+        file, _ = QFileDialog.getOpenFileName(self, "Load settings from a picture", str(start if start.is_dir() else self.project.folder),
+                                              "Pictures and settings (*.png *.json)")
+        if file:
+            self.load_settings_from(Path(file))
+
+    def load_settings_from(self, file: Path) -> bool:
+        try:
+            found = pictures.load(file)
+        except pictures.RecipeError as exc:
+            self.warn("Can't load these settings", str(exc))
+            return False
+        here = self.controls.subject_mode.currentData()       # what counts in this photo isn't part of a style
+        there = found["parameters"].get("subject", stencil.AUTO)
+        found["parameters"]["subject"] = here if here != stencil.WHOLE else there if there in (stencil.WHOLE, stencil.PERSON) else stencil.AUTO
+        self.controls.restore_run(found)
+        self.refresh_view()
+        self._settings_edited()
+        self.note(f"The settings of {file.name} are in the panel. The photo, its subject mask and its face choice stay as they are.")
+        return True
 
     def artifacts_dialog(self):
         ArtifactsDialog(self, self.project.folder, self.shown_runs[-1].folder if self.shown_runs else None).exec()

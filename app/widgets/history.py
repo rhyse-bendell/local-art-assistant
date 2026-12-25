@@ -48,6 +48,8 @@ def summary(run) -> str:
     parts = []
     if data.get("made_from"):
         parts.append("made from line art")
+    if data.get("variation"):
+        parts.append(f"variation {data['variation']['number']}: {data['variation']['label']}")
     preset = data.get("preset")
     if preset and preset != "custom":
         looks = CHARCOAL_LOOKS if data["style"] == styles.CHARCOAL else LOOKS

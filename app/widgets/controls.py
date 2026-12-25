@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBo
 from shared.lora_registry import FAMILY_NAMES, SDXL
 
 from .. import styles
+from ..core import variations
 from ..core.jobs import FREE, HIGH, MAX_SEED, default_ai
 from ..pipelines import charcoal, painter, scene, stencil_presets, subject
 from ..pipelines.oil import OilParams
@@ -20,6 +21,8 @@ BOTH = "both"
 LOOKS = {"impressionist": "Impressionist", "monet": "Monet-like, light and airy",
          "vangogh": "Van Gogh-like, long and thick", "soft": "Soft, broad brush", "dabs": "Small color dabs",
          "custom": "Custom"}
+PALETTE_NAMES = {"natural": "As in the photo", "golden": "Golden evening", "blue_hour": "Blue hour", "muted": "Muted", "vivid": "Vivid",
+                 "autumn": "Autumn", "rose": "Rose dusk", "earth": "Earth tones"}
 # (setting, label, tooltip). Every brushstroke slider.
 STROKE_SLIDERS = (
     ("stroke_size", "Brush size", "Bigger brushes simplify the picture."),
@@ -102,6 +105,7 @@ STENCIL_CONTROLS = (
 THREE_STRENGTHS = (0.25, 0.4, 0.55)
 FIDELITIES = {HIGH: "High Fidelity", FREE: "Creative Interpretation"}
 FREE_CHANGE = 0.55
+REACHES = {variations.LITTLE: "a little different", variations.CLEAR: "clearly different", variations.VERY: "very different"}
 RISKY_CHANGE = 0.45           # from here on, people often come out wrong
 MM_PER_INCH = 25.4
 
@@ -213,6 +217,8 @@ def default_stencil() -> dict:
 
 class ControlsPanel(QWidget):
     process_requested = Signal()
+    variations_requested = Signal()
+    folder_requested = Signal()
     cancel_requested = Signal()
     configure_ai = Signal()
     style_changed = Signal(str)
@@ -302,10 +308,12 @@ class ControlsPanel(QWidget):
         outer.addWidget(self.save_target)
         outer.addWidget(self.save_note)
         outer.addWidget(self.process_button)
+        outer.addWidget(self._variations_box())
         outer.addWidget(self.cancel_button)
 
         for combo in (self.detail, self.islands, self.technique, self.brush, self.mode, self.subject_mode,
-                      self.background_treatment, self.stencil_look, self.oil_background, self.paper, self.stick):
+                      self.background_treatment, self.stencil_look, self.oil_background, self.paper, self.stick,
+                      self.palette):
             combo.currentIndexChanged.connect(lambda _i: self._look_edited())
         self.cut_safety.currentIndexChanged.connect(lambda _i: self._cut_level_chosen())
         for slider in (self.softness, *self.strokes.values(), *self.sketch.values()):
@@ -321,6 +329,32 @@ class ControlsPanel(QWidget):
         self.restore({})
 
     # ---- construction --------------------------------------------------------------
+
+    def _variations_box(self) -> QWidget:
+        box = QWidget()
+        self.variation_count = QSpinBox(minimum=2, maximum=variations.MOST, value=10)
+        self.variation_count.setAccessibleName("Number of variations")
+        self.variation_count.setToolTip("With 'Both', half are classical and half are AI.")
+        self.variation_reach = _combo(REACHES)
+        self.variation_reach.setAccessibleName("How different")
+        self.variation_reach.setToolTip("A little: close to the settings above.\nClearly: other looks, papers and strokes.\n"
+                                        "Very: as far apart as usable pictures allow. Stencils then mix silhouettes, detailed stencils and line art.")
+        self.variation_reach.setCurrentIndex(self.variation_reach.findData(variations.CLEAR))
+        self.variation_button = QPushButton("Make Variations")
+        self.variation_button.setToolTip("Makes this many versions with different settings, all in one folder.\n"
+                                         "The subject, background, size, LoRA and face choices above stay the same.")
+        self.variation_button.clicked.connect(self.variations_requested)
+        self.folder_button = QPushButton("Open Folder")
+        self.folder_button.setToolTip("Opens the folder with the finished pictures of this photo, to click through them.")
+        self.folder_button.clicked.connect(self.folder_requested)
+        rows = QVBoxLayout(box)
+        rows.setContentsMargins(0, 0, 0, 0)
+        for left, right in ((self.variation_count, self.variation_reach), (self.variation_button, self.folder_button)):
+            row = QHBoxLayout()
+            row.addWidget(left, 0 if left is self.variation_count else 1)
+            row.addWidget(right, 1 if left is self.variation_count else 0)
+            rows.addLayout(row)
+        return box
 
     def _radio_group(self, layout, title, options) -> QButtonGroup:
         box = QGroupBox(title)
@@ -474,6 +508,10 @@ class ControlsPanel(QWidget):
         self.look = _combo(LOOKS)
         self.look.activated.connect(lambda _i: self._apply_look(self.look.currentData()))
         self.oil_form.addRow("Look", self.look)
+        self.palette = _combo(PALETTE_NAMES)
+        self.palette.setAccessibleName("Colors")
+        self.palette.setToolTip("The mood of the colors, applied to the photo before it is painted.")
+        self.oil_form.addRow("Colors", self.palette)
         self.strokes, self._stroke_rows = {}, {}
         for name, label, tip in STROKE_SLIDERS:
             row, slider = _slider(-100 if name in FILTER_SLIDERS else 0, 100, 0)
@@ -848,7 +886,7 @@ class ControlsPanel(QWidget):
 
     def _read_oil(self) -> dict:
         return {**{name: slider.value() for name, slider in self.strokes.items()},
-                "technique": self.technique.currentData(), "brush": self.brush.currentData(),
+                "technique": self.technique.currentData(), "brush": self.brush.currentData(), "palette": self.palette.currentData(),
                 "background_treatment": self.oil_background.currentData(), "softness": self.softness.value(),
                 "subject": self.subject_mode.currentData()}
 
@@ -872,6 +910,7 @@ class ControlsPanel(QWidget):
 
     def _write_oil(self, data: dict) -> None:
         self.brush.setCurrentIndex(self.brush.findData(data["brush"]))
+        self.palette.setCurrentIndex(self.palette.findData(data["palette"]))
         for name, slider in self.strokes.items():
             slider.setValue(data[name])
         self._name_look()
@@ -892,6 +931,7 @@ class ControlsPanel(QWidget):
     def state(self) -> dict:
         self._ai_by_style[self._style] = self._read_ai()
         return {"style": self.current_style(), "method": self.current_method(),
+                "variations": [self.variation_count.value(), self.variation_reach.currentData()],
                 "guidance": self.guidance.toPlainText(), "stencil": self._read_stencil(),
                 "oil": self._read_oil(), "charcoal": self._read_charcoal(), "ai": {k: dict(v) for k, v in self._ai_by_style.items()}}
 
@@ -907,6 +947,9 @@ class ControlsPanel(QWidget):
         self._write_charcoal(sketch)
         self._write_background(sketch if state.get("style") == styles.CHARCOAL else painting)
         self.guidance.setPlainText(state.get("guidance", ""))
+        count, reach = state.get("variations", (10, variations.CLEAR))
+        self.variation_count.setValue(count)
+        self.variation_reach.setCurrentIndex(self.variation_reach.findData(reach))
         style, method = state.get("style", styles.STENCIL), state.get("method", styles.CLASSICAL)
         self._write_ai(self._ai_by_style[self._style])
         self.style_buttons.button(self.style_buttons.keys.index(style)).setChecked(True)

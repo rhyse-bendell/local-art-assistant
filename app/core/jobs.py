@@ -305,6 +305,8 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
         rgb, mask = _ai_starting_picture(job, source, drawing_settings, ai, runtime)
     else:
         painting = SETTINGS[style](**params)
+        if style == styles.OIL and not ai.from_strokes:       # the panel hides the paint settings then
+            painting = dataclasses.replace(painting, palette="natural")
         # Faces are cut out of the photo at its best size, with the background already treated.
         full, mask = _to_paint(job, lambda side: imaging.load_rgb(source, side), painting, SOURCE_SIDE if ai.faces else ai.max_side, runtime)
         rgb = np.asarray(imaging.fit(Image.fromarray(full), ai.max_side)) if max(full.shape[:2]) > ai.max_side else full
