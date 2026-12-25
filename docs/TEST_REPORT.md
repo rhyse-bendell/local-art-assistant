@@ -10,6 +10,7 @@ All pictures were made with the real models, SDXL and FLUX.2 klein 4B, on a test
 | The same with a structure guide (ControlNet) | Staff and earring better, face still wrong. Not included |
 | The same with High Fidelity, through the app | Smile, eyes, hair, earring and costume match the photo. The face has the drawing's grain |
 | Creative Interpretation, same seed | A freer drawing of a different-looking woman. The leaf on the dress is gone |
+| AI charcoal of a turned head in hard side light, final version in one go | Likeness, gaze, stubble and light match the photo |
 | AI oil painting of three people, through the app | All three recognizable. Without face keeping, their faces were distorted |
 | Morph, three photos | Natural at normal strengths, background stays straight |
 | Made-up face, two women looking at the camera | Different person, same smile, light, hair and earrings, no visible seam. Likeness to the original 0.45 to 0.52 |
@@ -18,7 +19,7 @@ All pictures were made with the real models, SDXL and FLUX.2 klein 4B, on a test
 | Finding, choosing, masks, versions, deleting, export, a missing version, the window | Automated, on Linux and Windows. ComfyUI is a stand-in in these tests |
 | Setup on a clean Windows machine | One question. Small stand-in files took the place of the large models |
 
-**Not tested:** speed and memory on a real NVIDIA card, real people's photos in the AI steps, LoRAs together with face keeping, strong profiles, and covered faces. The grain and brushstroke step was tuned after the renders and applied to the saved AI pictures, so the very last version has not been run in one go with the real model.
+**Not tested:** speed and memory on a real NVIDIA card, real people's photos in the AI steps, LoRAs together with face keeping, strong profiles, and covered faces. For the costume and the group, the last tuning of grain and brushstrokes was applied to the saved AI pictures.
 
 ## Version 0.6.0: charcoal sketches
 
