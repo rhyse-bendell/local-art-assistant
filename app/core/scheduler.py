@@ -10,6 +10,7 @@ from shared.catalog import CatalogError
 
 from ..backends.comfy_client import ComfyCanceled, ComfyError
 from ..backends.comfy_runtime import ComfyRuntime
+from . import pictures
 from .imaging import ImageError
 from .jobs import Job, JobCanceled, execute
 from .metadata import now_iso
@@ -96,6 +97,7 @@ class RunScheduler:
             self._execute(job, self.runtime)
             run.log("Complete")
             job.project.complete_run(run)
+            self._copy_picture(job)
         except (JobCanceled, ComfyCanceled):
             run.log("Canceled")
             run.update(status=CANCELED, stage="Canceled", completed_at=now_iso())
@@ -108,6 +110,14 @@ class RunScheduler:
             except OSError:
                 pass
             run.update(status=FAILED, stage="Failed", error=message, completed_at=now_iso())
+
+    @staticmethod
+    def _copy_picture(job: Job) -> None:
+        """The result is already safe, so a problem with its copy never makes it fail."""
+        try:
+            pictures.keep(job.project, job.run)
+        except Exception as exc:
+            log.warning("The picture of %s couldn't be copied to the pictures folder: %s", job.run.id, exc)
 
 
 def _readable(exc: Exception) -> str:

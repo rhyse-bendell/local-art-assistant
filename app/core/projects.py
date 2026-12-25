@@ -28,6 +28,9 @@ FAILED, CANCELED, INTERRUPTED = "failed", "canceled", "interrupted"
 CURRENT, ARCHIVED, SUPERSEDED = "current", "archived", "superseded"
 
 
+PICTURES, RECIPES, CUTTING = "pictures", "settings", "for cutting"       # see pictures.py
+
+
 class ProjectError(Exception):
     pass
 
@@ -259,10 +262,26 @@ class Project:
                 run.folder.rename(trash / run.id)
             except OSError as exc:
                 raise ProjectError(f"The result is in use by another program, so nothing was deleted ({exc}).") from exc
+            if run.data.get("picture"):
+                try:
+                    self._forget_picture(run.data["picture"])
+                except OSError as exc:              # for example, it is open in another program
+                    log.warning("The copy of %s in the pictures folder couldn't be removed: %s", run.id, exc)
             del self.runs[run.id]
             self.data["runs"] = [r for r in self.data["runs"] if r != f"runs/{run.id}/run.json"]
             self.save()
         self._empty_trash()
+
+    def _forget_picture(self, picture: str) -> None:
+        """Remove the copy of a deleted result in the pictures folder, and the folders that leaves empty."""
+        home, file = (self.folder / PICTURES).resolve(), (self.folder / picture).resolve()
+        if home not in file.parents:
+            return
+        for each in (file, file.parent / RECIPES / f"{file.stem}.json", file.parent / CUTTING / f"{file.stem}.svg"):
+            each.unlink(missing_ok=True)
+        for empty in (file.parent / RECIPES, file.parent / CUTTING, file.parent, file.parent.parent):
+            if empty != home and home in empty.parents and empty.is_dir() and not any(empty.iterdir()):
+                empty.rmdir()
 
     def _empty_trash(self) -> None:
         shutil.rmtree(self.folder / ".deleting", ignore_errors=True)
