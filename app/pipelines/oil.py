@@ -14,12 +14,24 @@ BRUSH = {"small": 4, "medium": 7, "large": 11}  # neighbourhood radius at the wo
 
 
 TECHNIQUES = ("strokes", "oil", "soft")
+# Mood of the colors: (saturation, light added, tint of the shadows, tint of the lights). Tints are green-red and blue-yellow.
+PALETTES = {
+    "natural": None,
+    "golden": (1.10, 1, (10, 12), (7, 30)),
+    "blue_hour": (0.72, -9, (3, -32), (0, -9)),
+    "muted": (0.42, 2, (1, 4), (1, 8)),
+    "vivid": (1.55, 2, (3, -10), (0, 6)),
+    "autumn": (1.05, 0, (6, 8), (4, 14)),           # greens also turn orange and red
+    "rose": (0.75, 5, (14, -16), (13, 3)),
+    "earth": (0.12, 0, (7, 13), (4, 20)),
+}
 
 
 @dataclass
 class OilParams(painter.PainterParams):
     technique: str = "strokes"  # "strokes", "oil" (cv2.xphoto.oilPainting) or "soft" (cv2.stylization)
     brush: str = "medium"       # brush size of the two filters
+    palette: str = "natural"
     background_treatment: str = scene.KEEP
     subject: str = AUTO         # only used when the background is softened or removed
     softness: int = 60          # of a softened background
@@ -29,6 +41,8 @@ class OilParams(painter.PainterParams):
             raise ValueError(f"Unknown brush scale: {self.brush}")
         if self.technique not in TECHNIQUES:
             raise ValueError(f"Unknown technique: {self.technique}")
+        if self.palette not in PALETTES:
+            raise ValueError(f"Unknown colors: {self.palette}")
         if self.background_treatment not in (scene.KEEP, scene.SOFTEN, scene.REMOVE) or self.subject not in SUBJECTS:
             raise ValueError("Unknown choice for the background or the subject.")
         if not 0 <= self.softness <= 100:
@@ -43,9 +57,29 @@ class OilParams(painter.PainterParams):
         return painter.PainterParams(**{f.name: getattr(self, f.name) for f in fields(painter.PainterParams)})
 
 
+def toned(rgb: np.ndarray, palette: str) -> np.ndarray:
+    """The photo in the colors to paint with."""
+    if PALETTES[palette] is None:
+        return rgb
+    saturation, lift, shadows, lights = PALETTES[palette]
+    lab = cv2.cvtColor(rgb.astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+    light, a, b = lab[..., 0], lab[..., 1], lab[..., 2]
+    if palette == "autumn":
+        green = np.clip(-a / 12, 0, 1)
+        a += green * (np.abs(a) * 1.7 + 6)
+    # Black and white stay almost neutral, so the picture keeps its depth.
+    bright = light / 100
+    much = np.clip(np.minimum(bright, 1 - bright) * 5, 0.15, 1)
+    a[:] = a * saturation + (shadows[0] * (1 - bright) + lights[0] * bright) * much
+    b[:] = b * saturation + (shadows[1] * (1 - bright) + lights[1] * bright) * much
+    light += lift * much
+    return np.round(np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB), 0, 1) * 255).astype(np.uint8)
+
+
 def process(rgb: np.ndarray, params: OilParams, checkpoint: Callable[[], None] = lambda: None,
             side: int = painter.WORKING_SIDE):
     """Return (painted RGB, intermediates). `side` is the long side of a brushstroke painting."""
+    rgb = toned(rgb, params.palette)
     if params.technique == "strokes":
         return painter.process(rgb, params.strokes(), checkpoint, side)
     if not hasattr(cv2, "xphoto"):

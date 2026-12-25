@@ -54,6 +54,8 @@ def with_tones(drawn: np.ndarray, photo: np.ndarray, settings, share: float = 0.
     tones = cv2.resize(photo, drawn.shape[1::-1], interpolation=cv2.INTER_AREA if photo.shape[0] > drawn.shape[0] else cv2.INTER_CUBIC)
     if isinstance(settings, charcoal.CharcoalParams):
         tones = charcoal.recolored(tones, settings, stretch=True)
+    else:
+        tones = oil.toned(tones, settings.palette)
     return cv2.addWeighted(drawn, 1 - share, tones, share, 0)
 
 
@@ -76,7 +78,7 @@ def finished(drawn: np.ndarray, settings, checkpoint=lambda: None) -> np.ndarray
     """The AI's answer, ready to be set in. The AI smooths paint away at this size, so a painted face gets its strokes back."""
     if isinstance(settings, charcoal.CharcoalParams):
         return drawn                     # its grain depends on the picture around it, see set_in
-    plain = replace(settings, technique="strokes", stroke_size=45, detail=75, looseness=10, colored_light=20, color_variation=45,
+    plain = replace(settings, technique="strokes", palette="natural", stroke_size=45, detail=75, looseness=10, colored_light=20, color_variation=45,
                     canvas_texture=0, brightness=0, vibrance=0, contrast=0)       # the colors were settled before the AI
     painted, _ = oil.process(drawn, plain, checkpoint, side=max(drawn.shape[:2]))
     return cv2.addWeighted(cv2.resize(painted, drawn.shape[1::-1], interpolation=cv2.INTER_AREA), 0.75, drawn, 0.25, 0)
