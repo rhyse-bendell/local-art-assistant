@@ -119,6 +119,27 @@ Start with a **Look** (Impressionist, Monet-like, Van Gogh-like, Soft or Small c
 
 **Technique** under Advanced also has the two simpler filters from the first version.
 
+## Make many variations at once
+
+1. Choose a style and a method. With *Both*, half of the pictures are classical and half are AI.
+2. Next to **Make Variations**, set how many you want and how different they should be. Ten is a good start.
+3. Press **Make Variations**. The newest finished picture shows up in the app. **Open Folder** opens the folder where they all collect, and it works while more are being made.
+4. In the folder, open the first picture and click through the rest with the arrow keys.
+
+- **A little different** stays close to your settings. **Clearly different** also uses other looks, papers, charcoals and colors. **Very different** goes as far as usable pictures allow, and stencils then mix silhouettes, detailed stencils and line art.
+- The subject, background, size, LoRA and face choices stay as you set them. With *High Fidelity*, the AI's change amount stays in the range that is safe for people.
+- Variations are always new results. **Cancel** keeps what is finished.
+
+### Use the settings of a picture again
+
+Every finished picture, also from an ordinary run, gets a copy in the `pictures` folder of the project. The settings that made it are inside the PNG, and in a small file in the `settings` folder next to it. Press **Load Settings from Picture…**, choose either file, and the panel is set up the same way, for any photo and in any project.
+
+- The same photo with the same settings gives the same classical picture. AI pictures also need the same model and card to come out identical.
+- The settings include your guidance words. They don't include the photo, its name, its description or face data. **Export** leaves the settings out.
+- Editing a picture or sending it through a chat app usually removes the settings. Then use the file in `settings`.
+- Deleting a picture in the folder keeps the result in the app. Deleting the result in the app also deletes the copy.
+- Stencils also get their SVG, in the folder `for cutting`.
+
 ## Compare results
 
 - **Original | Latest**, **Before / After** (drag the orange line), **Classical**, **AI** and **Compare Both**.
@@ -192,4 +213,4 @@ To change several people, pick the version with the first change under *Begin wi
 
 ## Where things are
 
-**Open Project Folder** shows everything as ordinary files: `sources` (your copies), `masks`, `runs` (one folder per result) and `exports`. To back up a project, copy its folder.
+**Open Project Folder** shows everything as ordinary files: `sources` (your copies), `masks`, `runs` (one folder per result), `pictures` (one folder per photo, to click through) and `exports`. To back up a project, copy its folder.

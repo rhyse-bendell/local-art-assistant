@@ -1,5 +1,14 @@
 # Changes
 
+## 0.8.0, 25 December 2026: variations
+
+Just run `git pull`. Setup doesn't need to run again.
+
+- **Make Variations:** 2 to 50 versions of a photo with different settings, classical, AI or both. You choose how different.
+- **Open Folder:** all pictures of a batch lie side by side in one folder, to click through.
+- **Settings travel with the picture**, inside the PNG and in a small file beside it. *Load Settings from Picture* puts them back in the panel.
+- **Colors** for oil paintings: golden evening, blue hour, muted, vivid, autumn, rose dusk and earth tones.
+
 ## 0.7.0, 25 December 2026: faces
 
 **After updating, run `scripts\Setup_Art_Lab.bat` once** if you want made-up faces. It adds local AI models, about 8 GB, and asks first. Everything else works after `git pull` alone.

@@ -57,6 +57,12 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - There is no way to load a photo of a real person as the new face.
 - A named person is a portrait plus words, not a seed.
 
+## Variations
+
+- Settings are drawn by chance around the ready-made looks, 12 for each one wanted. Those farthest from each other and from the panel are kept. Plain chance gave many near-twins.
+- For oil, sliders alone gave ten paintings in the same colors. Color moods were added, as a setting of their own.
+- `runs` stays as it is. The `pictures` folder holds copies, so a file viewer can click through them, and users can rename or delete them freely.
+
 ## Jobs and data
 
 - One CPU worker and one AI worker. A slow AI job never delays classical work.
