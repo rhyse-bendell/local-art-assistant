@@ -10,8 +10,8 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from .. import styles
-from ..pipelines import charcoal, oil, painter, stencil, stencil_presets
-from .jobs import HIGH, MAX_SEED, check_parameters
+from ..pipelines import charcoal, oil, painter, pencil, stencil, stencil_presets
+from .jobs import HIGH, MAX_SEED, SETTINGS, check_parameters
 
 MOST = 50
 LITTLE, CLEAR, VERY = "little", "clear", "very"
@@ -29,13 +29,18 @@ RANGES = {
         "stroke_size": (12, 62), "stroke_length": (0, 95), "detail": (35, 85), "looseness": (5, 75), "color_variation": (5, 85),
         "colored_light": (5, 85), "paint_thickness": (10, 85), "bristles": (5, 70), "canvas_texture": (0, 60), "brightness": (-10, 40),
         "vibrance": (-35, 65), "contrast": (-20, 35)},
+    styles.PENCIL: {
+        "detail": (22, 85), "simplify": (15, 80), "busy_areas": (5, 65), "face_detail": (45, 90), "smoothness": (20, 85), "line_width": (12, 85),
+        "line_variation": (15, 90), "pressure": (45, 100), "looseness": (0, 75), "shading": (0, 65), "shading_softness": (0, 80),
+        "hatch_angle": (0, 180), "pencil_grain": (10, 75)},
     # Sizes that decide whether it can be cut stay as they are.
     styles.STENCIL: {
         "edge_sensitivity": (25, 80), "interior_detail": (25, 85), "shadows": (20, 75), "balance": (-22, 22), "local_contrast": (5, 65),
         "noise_reduction": (10, 65), "simplification": (5, 65), "line_density": (30, 90), "line_smooth": (5, 70), "line_simplify": (0, 45),
         "outer_mm": (0.6, 2.0), "stroke_mm": (0.5, 1.5)},
 }
-LOOKS = {styles.CHARCOAL: charcoal.PRESETS, styles.OIL: painter.PRESETS}
+LOOKS = {styles.CHARCOAL: charcoal.PRESETS, styles.OIL: painter.PRESETS, styles.PENCIL: pencil.PRESETS}
+COLORS = {styles.CHARCOAL: ("paper", "stick", "chalk"), styles.PENCIL: ("paper", "pencil"), styles.OIL: ()}      # set by looks, not in the ranges
 # What the AI is told besides the user's own guidance. It is saved with the result like any other guidance.
 WORDS = {
     styles.CHARCOAL: {
@@ -47,6 +52,10 @@ WORDS = {
         "knife": "thick palette knife slabs of paint", "misty": "soft misty morning light",
         "swirling": "bold swirling strokes, strong contours", "dabs": "small broken dabs of pure color", "glazed": "thin luminous glazes, smooth transitions",
         "sketchy": "quick alla prima oil sketch, loose unfinished edges", "contoured": "dark painted contours around the shapes"},
+    styles.PENCIL: {
+        "one-line": "one continuous flowing line, extremely minimal", "sketchbook": "quick sketchbook study, light construction lines",
+        "illustration": "elegant storybook illustration linework", "architect": "precise thin technical pencil lines",
+        "soft-lead": "soft dark pencil, bold varied line weight"},
     styles.STENCIL: {},
 }
 # How far the AI may move from the picture: (least, most) at the widest reach.
@@ -106,6 +115,13 @@ def _mix(style: str, method: str, now: dict, reach: float, rng) -> Variation:
         label += f" {params['stick']}"
     if style == styles.CHARCOAL and rng.random() < 0.6:
         params["edge_fade"] = now["edge_fade"]         # most drawings fill the sheet
+    if style == styles.PENCIL and reach > 0.5:
+        if rng.random() < 0.45 * reach and params["paper"] == "white":
+            params["paper"] = str(rng.choice(["cream", "gray", "kraft"]))
+            label += f" {params['paper']}"
+        if rng.random() < 0.4 * reach:
+            params["pencil"] = str(rng.choice([p for p in pencil.PENCILS if p != params["pencil"]]))
+            label += f" {params['pencil']}"
     if style == styles.OIL and reach > 0.5 and rng.random() < 0.8:
         params["palette"] = str(rng.choice([p for p in oil.PALETTES if p != now["palette"]]))
         label += f" {params['palette'].replace('_', '-')}"
@@ -137,8 +153,8 @@ def _look(style: str, params: dict, rng, any_kind: bool) -> str:
         params["technique"] = "strokes"
     looks = LOOKS[style]
     name = str(rng.choice(list(looks)))
-    fresh = asdict(charcoal.CharcoalParams() if style == styles.CHARCOAL else oil.OilParams())
-    for key in (*RANGES[style], *(("paper", "stick", "chalk") if style == styles.CHARCOAL else ())):
+    fresh = asdict(SETTINGS[style]())
+    for key in (*RANGES[style], *COLORS[style]):
         params[key] = looks[name].get(key, fresh[key])
     return name
 
@@ -148,6 +164,9 @@ def _place(style: str, params: dict, label: str) -> np.ndarray:
     numbers = [(params[name] - low) / (high - low) for name, (low, high) in RANGES[style].items()]
     if style == styles.CHARCOAL:       # the color of the paper is seen first
         numbers += [float(params["paper"] == p) * 2.5 for p in charcoal.PAPERS] + [float(params["stick"] == s) * 1.5 for s in charcoal.STICKS]
+    if style == styles.PENCIL:
+        numbers += [float(params["paper"] == p) * 2.5 for p in pencil.PAPERS] + [float(params["pencil"] == p) * 2 for p in pencil.PENCILS]
+        numbers += [params["shading"] / 30]
     if style == styles.OIL:
         numbers += [float(params["palette"] == p) * 4 for p in oil.PALETTES]
     if style == styles.STENCIL:

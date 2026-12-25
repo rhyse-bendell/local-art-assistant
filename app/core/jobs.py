@@ -19,7 +19,7 @@ from .. import styles
 from ..backends.comfy_client import ComfyError, add_lora, add_subject_mask, build_workflow
 from ..backends.comfy_runtime import ComfyRuntime
 from ..faces import keep
-from ..pipelines import charcoal, drawing, oil, painter, scene, stencil
+from ..pipelines import charcoal, drawing, oil, painter, pencil, scene, stencil
 from . import imaging, masks, things
 from .gpu_lock import training_is_running
 from .metadata import atomic_write_bytes, atomic_write_json, cached_sha256, sha256_file
@@ -88,7 +88,13 @@ class Job:
             raise JobCanceled
 
 
-SETTINGS = {styles.STENCIL: stencil.StencilParams, styles.OIL: oil.OilParams, styles.CHARCOAL: charcoal.CharcoalParams}
+SETTINGS = {styles.STENCIL: stencil.StencilParams, styles.OIL: oil.OilParams, styles.CHARCOAL: charcoal.CharcoalParams,
+            styles.PENCIL: pencil.PencilParams}
+# How each kind of drawing is made: the code, what it says meanwhile, and the file name.
+DRAWN = {styles.CHARCOAL: (charcoal, "Drawing with charcoal", "charcoal_sketch"),
+         styles.PENCIL: (pencil, "Drawing with pencil", "pencil_sketch")}
+
+PaintParams = oil.OilParams | charcoal.CharcoalParams | pencil.PencilParams
 
 
 def default_ai(style: str) -> dict:
@@ -164,8 +170,8 @@ def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
         _save_stencil(job, result, prefix="")
         return
     full, _ = imaging.open_upright(source)
-    if run.data["style"] == styles.CHARCOAL:
-        _run_charcoal(job, full, charcoal.CharcoalParams(**params), runtime)
+    if run.data["style"] in DRAWN:
+        _run_drawing(job, full, SETTINGS[run.data["style"]](**params), runtime)
         return
     settings = oil.OilParams(**params)
     limit = painter.WORKING_SIDE if settings.technique == "strokes" else oil.WORKING_SIDE
@@ -183,20 +189,22 @@ def _run_classical(job: Job, source, runtime: ComfyRuntime) -> None:
                          "reduced_from_source": max(full.size) > limit})
 
 
-def _run_charcoal(job: Job, full, settings: charcoal.CharcoalParams, runtime: ComfyRuntime) -> None:
-    run, limit = job.run, charcoal.WORKING_SIDE
+def _run_drawing(job: Job, full, settings: charcoal.CharcoalParams | pencil.PencilParams, runtime: ComfyRuntime) -> None:
+    run = job.run
+    kind, stage, name = DRAWN[run.data["style"]]
+    limit = kind.WORKING_SIDE
     rgb, mask = _to_paint(job, lambda side: np.asarray(imaging.fit(imaging.flatten(full), side)), settings, limit, runtime)
-    job.stage("Drawing with charcoal")
+    job.stage(stage)
     alone = mask if settings.background_treatment == scene.REMOVE else None
-    drawn = charcoal.process(rgb, settings, job.checkpoint, mask=alone)
+    drawn = kind.process(rgb, settings, job.checkpoint, mask=alone)
     job.stage("Saving")
-    for name, image in drawn.steps.items():
-        imaging.save(run.path(f"intermediates/{name}.png"), image)
-    imaging.save(run.path("outputs/charcoal_sketch.png"), drawn.rgb)
+    for step, image in drawn.steps.items():
+        imaging.save(run.path(f"intermediates/{step}.png"), image)
+    imaging.save(run.path(f"outputs/{name}.png"), drawn.rgb)
     if drawn.clear is not None:
-        imaging.save(run.path("outputs/charcoal_sketch_transparent.png"), drawn.clear)
+        imaging.save(run.path(f"outputs/{name}_transparent.png"), drawn.clear)
     height, width = drawn.rgb.shape[:2]
-    _finish(run, "outputs/charcoal_sketch.png",
+    _finish(run, f"outputs/{name}.png",
             output_size={"pixels": [width, height], "source_pixels": list(full.size), "reduced_from_source": max(full.size) > limit})
 
 
@@ -220,7 +228,7 @@ def _subject_mask(job: Job, kind: str, rgb, runtime: ComfyRuntime) -> np.ndarray
     return mask
 
 
-def _to_paint(job: Job, load, params: oil.OilParams | charcoal.CharcoalParams, side: int, runtime: ComfyRuntime):
+def _to_paint(job: Job, load, params: PaintParams, side: int, runtime: ComfyRuntime):
     """(photo to paint, mask or None): at most `side` pixels, with the background treated as chosen."""
     alone = params.needs_mask and params.background_treatment == scene.REMOVE      # it is cropped, so start with more pixels
     rgb = load(SOURCE_SIDE if alone else side)
@@ -233,11 +241,12 @@ def _to_paint(job: Job, load, params: oil.OilParams | charcoal.CharcoalParams, s
     return rgb, mask
 
 
-def _without_background(run: Run, painted, mask, params: oil.OilParams | charcoal.CharcoalParams, name: str):
+def _without_background(run: Run, painted, mask, params: PaintParams, name: str):
     """The finished picture. If the background was to go, the subject on plain paper, and a transparent copy beside it."""
     if mask is None or params.background_treatment != scene.REMOVE:
         return painted
-    painted, clear = scene.cut(painted, mask, charcoal.PAPERS[params.paper] if isinstance(params, charcoal.CharcoalParams) else (255, 255, 255))
+    kind, *_ = DRAWN.get(run.data["style"], (None,))
+    painted, clear = scene.cut(painted, mask, kind.PAPERS[params.paper] if kind else (255, 255, 255))
     imaging.save(run.path(f"{name}_transparent.png"), clear)
     return painted
 
@@ -321,10 +330,11 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     if style == styles.OIL and ai.from_strokes:
         job.stage("Laying down brushstrokes")
         rgb, _ = oil.process(rgb, painting, job.checkpoint, side=ai.max_side)
-    if style == styles.CHARCOAL and ai.from_strokes:
-        job.stage("Drawing with charcoal")
+    if style in DRAWN and ai.from_strokes:
+        kind, stage, _ = DRAWN[style]
+        job.stage(stage)
         alone = mask if painting.background_treatment == scene.REMOVE else None
-        rgb = charcoal.process(rgb, painting, job.checkpoint, side=ai.max_side, mask=alone).rgb
+        rgb = kind.process(rgb, painting, job.checkpoint, side=ai.max_side, mask=alone).rgb
     if style != styles.STENCIL and ai.from_strokes and ai.fidelity == HIGH:
         rgb = keep.with_tones(rgb, photo, painting)
     staged = cv2.resize(rgb, (width, height), interpolation=cv2.INTER_AREA)
@@ -400,9 +410,10 @@ def _run_ai(job: Job, source, runtime: ComfyRuntime) -> None:
     else:
         name = "outputs/ai_painting"
         finished = raw
-        if style == styles.CHARCOAL:
-            name = "outputs/ai_charcoal_sketch"
-            finished = charcoal.recolored(raw, painting, stretch=not ai.from_strokes)
+        if style in DRAWN:
+            kind, _, file = DRAWN[style]
+            name = f"outputs/ai_{file}"
+            finished = kind.recolored(raw, painting, stretch=not ai.from_strokes)
         finished = _without_background(run, finished, mask, painting, name)
         same = finished is raw and not faces
         if not same:

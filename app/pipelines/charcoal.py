@@ -119,7 +119,7 @@ def process(rgb: np.ndarray, params: CharcoalParams, checkpoint: Callable[[], No
     lines = _contours(1 - light if on_black else light, inside, angle, clear, params, unit, rng) * fade
     checkpoint()
 
-    grain = _grain(size, params, unit, rng)
+    grain = grain_of(size, params.grain_size, unit, rng)
     strength = params.paper_grain / 100
     smudge = params.smudging / 100 if params.shading else 0
     soft = _along(cv2.GaussianBlur(laid, (0, 0), max(0.6, 3 * unit * smudge)), angle, 11 * unit * smudge)
@@ -198,7 +198,7 @@ def _fade(size, params, unit, rng) -> np.ndarray | float:
     y = np.minimum(np.arange(height), np.arange(height)[::-1])[:, None]
     wide = min(size) * (0.06 + 0.36 * params.edge_fade / 100)
     away = (1 - np.clip(1 - x / wide, 0, 1) ** 2) * (1 - np.clip(1 - y / wide, 0, 1) ** 2)
-    ragged = _smooth_noise(size, 45 * unit, rng) * 0.22
+    ragged = smooth_noise(size, 45 * unit, rng) * 0.22
     return np.clip((away + ragged - 0.3) / 0.45, 0, 1).astype(np.float32)
 
 
@@ -313,9 +313,9 @@ def _contours(light, inside, angle, clear, params: CharcoalParams, unit, rng) ->
     total = np.zeros_like(lines)
     for n in range(1 + round(loose * 3)):
         sway = (0.8 + 9 * loose) * unit * (0.25 if n == 0 else 1)
-        dx, dy = (_smooth_noise((width, height), 38 * unit, rng) * sway for _ in range(2))
+        dx, dy = (smooth_noise((width, height), 38 * unit, rng) * sway for _ in range(2))
         one = cv2.remap(lines, x + dx, y + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-        press = 0.85 + 0.32 * _smooth_noise((width, height), 30 * unit, rng)       # the hand leans in and lifts off
+        press = 0.85 + 0.32 * smooth_noise((width, height), 30 * unit, rng)       # the hand leans in and lifts off
         one *= np.clip(press if n == 0 else press - 0.25, 0, 1.1)
         total = 1 - (1 - total) * (1 - np.clip(one, 0, 1))
     return (total * min(1.0, 1.25 * params.outline / 100)).astype(np.float32)
@@ -324,16 +324,16 @@ def _contours(light, inside, angle, clear, params: CharcoalParams, unit, rng) ->
 # ---- paper ---------------------------------------------------------------------------
 
 
-def _smooth_noise(size, spread: float, rng) -> np.ndarray:
+def smooth_noise(size, spread: float, rng) -> np.ndarray:
     """Noise that varies over about `spread` pixels, mostly between -2 and 2."""
     width, height = size
     small = (max(4, int(width / spread) + 3), max(4, int(height / spread) + 3))
     return cv2.resize(rng.normal(size=small[::-1]).astype(np.float32), size, interpolation=cv2.INTER_CUBIC)
 
 
-def _grain(size, params: CharcoalParams, unit, rng) -> np.ndarray:
+def grain_of(size, grain_size: int, unit, rng) -> np.ndarray:
     """How high the paper is at each spot, spread evenly over 0 to 1."""
-    fine = (0.2 + 1.1 * params.grain_size / 100) * unit
+    fine = (0.2 + 1.1 * grain_size / 100) * unit
     noise = rng.normal(size=(size[1], size[0])).astype(np.float32)
     rough = sum(share * _unit(cv2.GaussianBlur(noise, (0, 0), max(0.45, fine * f))) for share, f in ((1.0, 1), (0.6, 2.3)))
     laid = _unit(cv2.GaussianBlur(noise, (0, 0), sigmaX=max(0.5, fine * 3), sigmaY=max(0.4, fine * 0.7)))     # fibers
@@ -357,14 +357,14 @@ def _catch(laid: np.ndarray, grain: np.ndarray, strength: float) -> np.ndarray:
 
 def grainy(laid: np.ndarray, params: CharcoalParams, unit: float) -> np.ndarray:
     """An amount of charcoal, 0 to 1 at each spot, as it catches on the paper."""
-    return _catch(laid, _grain(laid.shape[1::-1], params, unit, np.random.default_rng(SEED)), 1.0)
+    return _catch(laid, grain_of(laid.shape[1::-1], params.grain_size, unit, np.random.default_rng(SEED)), 1.0)
 
 
 def _dust(size, params: CharcoalParams, unit, rng) -> np.ndarray | float:
     """The gray veil and small smears that charcoal leaves on the paper."""
     if not params.dust:
         return 0.0
-    cloud = np.clip(_smooth_noise(size, 120 * unit, rng) * 0.6 + _smooth_noise(size, 28 * unit, rng) * 0.3, 0, 2)
+    cloud = np.clip(smooth_noise(size, 120 * unit, rng) * 0.6 + smooth_noise(size, 28 * unit, rng) * 0.3, 0, 2)
     noise = cv2.GaussianBlur(rng.normal(size=(size[1], size[0])).astype(np.float32), (0, 0), max(0.5, 0.6 * unit))
     specks = np.clip(_unit(noise) - 3.3, 0, 1) * 0.7
     return np.clip(cloud * 0.16 + specks, 0, 1) * params.dust / 100

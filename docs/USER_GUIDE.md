@@ -160,6 +160,22 @@ To draw **just the subject**, set *Background* to *Remove it*, and use **Pick Wh
 
 With AI, **Start from the drawing above** keeps the subject in place. Without it, the AI works from the photo, so only the paper and the charcoal color apply.
 
+## Simple pencil sketches
+
+Choose **Simple Pencil Sketch** under *Style*. It draws clean lines along the edges that matter and leaves the rest of the paper empty. Pick a **Look** first, then change what you like.
+
+- **Detail** decides how many lines are drawn. The most important ones come first, so lowering it leaves out the least important.
+- **Simplify** ignores fine texture such as stubble, leaves and knitwear.
+- **Busy areas** decides how close together lines may be. Lower it if patterned clothes look cluttered.
+- **Face detail** draws faces from close up, so eyes and mouths stay clear in a group photo.
+- **Smooth lines** turns bumpy lines into long, calm curves.
+- **Looseness** makes it look more like a quick sketch.
+- **Shading** is off at first. Raise it for light pencil tones in the darker shapes.
+
+A busy background, such as trees, adds lines that say little. Choose **Remove it** under *Background* to draw only the people or things you care about. That also saves a copy with a transparent background.
+
+With AI, the drawing is redrawn by the local AI. The classical version is usually the cleaner one, and much faster.
+
 ## AI paintings and stencils
 
 1. Fill in **What's in this photo?** in a few words, such as "a woman with long red hair, seen from behind". It's saved with each photo, and **Pick What Matters** fills it in if it's empty. Without it, the AI has to guess, and may paint something else.

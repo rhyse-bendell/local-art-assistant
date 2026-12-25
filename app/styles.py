@@ -1,13 +1,16 @@
 """The style presets: names, AI prompts and defaults."""
 
-STENCIL, OIL, CHARCOAL = "stencil", "oil", "charcoal"
+STENCIL, OIL, CHARCOAL, PENCIL = "stencil", "oil", "charcoal", "pencil"
+DRAWINGS = (CHARCOAL, PENCIL)
 CLASSICAL, AI = "classical", "ai"
 
-STYLE_LABELS = {STENCIL: "Cricut Stencil / Line Art", OIL: "Impressionist Oil Painting", CHARCOAL: "Charcoal Sketch"}
+STYLE_LABELS = {STENCIL: "Cricut Stencil / Line Art", OIL: "Impressionist Oil Painting", CHARCOAL: "Charcoal Sketch",
+                PENCIL: "Simple Pencil Sketch"}
 RESULT_LABELS = {
     (STENCIL, CLASSICAL): "Classical stencil", (STENCIL, AI): "AI stencil",
     (OIL, CLASSICAL): "Oil Paint Effect", (OIL, AI): "AI Impressionist Painting",
     (CHARCOAL, CLASSICAL): "Charcoal sketch", (CHARCOAL, AI): "AI charcoal sketch",
+    (PENCIL, CLASSICAL): "Pencil sketch", (PENCIL, AI): "AI pencil sketch",
 }
 
 AI_PRESETS = {
@@ -37,6 +40,14 @@ AI_PRESETS = {
                     "strong light and shadow, visible paper grain, fine art sketch, monochrome",
         "negative": "color, photograph, photorealistic, smooth digital art, 3d render, cartoon, anime, oil paint, text, "
                     "watermark, signature, frame, deformed, blurry, low quality",
+        "denoise": 0.4, "cfg": 6.0, "from_strokes": True,
+    },
+    PENCIL: {
+        "workflow": "sdxl_img2img_impressionist_api.json",
+        "positive": "simple pencil line drawing on plain white paper, clean confident flowing contour lines, few well-chosen lines, "
+                    "minimal detail, lots of empty paper, elegant graphite sketch, monochrome",
+        "negative": "color, shading, smudges, cross-hatching, dark background, busy details, texture, photograph, photorealistic, "
+                    "3d render, cartoon, anime, text, watermark, signature, frame, border, deformed, blurry",
         "denoise": 0.4, "cfg": 6.0, "from_strokes": True,
     },
 }

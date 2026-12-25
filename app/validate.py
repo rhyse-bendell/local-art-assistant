@@ -94,6 +94,19 @@ def _charcoal():
     return "repeatable, with clear lights and darks"
 
 
+def _pencil():
+    from .core.imaging import load_rgb
+    from .pipelines import pencil
+    photo = load_rgb(paths.FIXTURES_DIR / "cat.png")
+    first, second = (pencil.process(photo, pencil.PencilParams(), side=600).rgb for _ in range(2))
+    if not np.array_equal(first, second):
+        raise RuntimeError("two identical runs gave different pictures")
+    drawn = float((first.mean(axis=2) < 190).mean())
+    if not 0.002 < drawn < 0.3:
+        raise RuntimeError(f"lines cover {drawn:.1%} of the paper")
+    return f"repeatable, lines cover {drawn:.1%} of the paper"
+
+
 def _subject():
     from .core.imaging import load_rgb
     from .pipelines import stencil, subject
@@ -192,6 +205,7 @@ def main(argv=None) -> int:
         report.check("Classical stencil", _stencil)
         report.check("Oil paint effect", _oil)
         report.check("Charcoal sketch", _charcoal)
+        report.check("Pencil sketch", _pencil)
         report.check("Face finder", _faces)
         from .pipelines import subject
         if subject.available():

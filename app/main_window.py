@@ -22,12 +22,12 @@ from .backends.comfy_runtime import AIStatus, ComfyRuntime
 from .core import health
 from .core.export import ExportOptions, export_run
 from .core import imaging, masks, pictures, things, variations
-from .core.jobs import MAX_SEED, SETTINGS, SOURCE_SIDE, Job, JobCanceled, check_parameters
+from .core.jobs import DRAWN, MAX_SEED, SETTINGS, SOURCE_SIDE, Job, JobCanceled, check_parameters
 from .core.projects import ARCHIVED, COMPLETED, CURRENT, FAILED, MAX_IMAGES, ImportReport, Project, ProjectError
 from .core.scheduler import FINISHED, RunScheduler
 from .core.settings import Settings
 from .faces import store as faces
-from .pipelines import charcoal, oil, scene, stencil, subject
+from .pipelines import oil, scene, stencil, subject
 from .widgets.controls import SUBJECTS, ControlsPanel, default_stencil
 from .widgets.dialogs import (ArtifactsDialog, ExportDialog, NewProjectDialog, OpenProjectDialog, SettingsDialog,
                               TextDialog, describe_run, show_in_file_manager)
@@ -1224,8 +1224,8 @@ class MainWindow(QMainWindow):
                     mask = masks.get(project, image_id, settings.subject, rgb)[0] if settings.needs_mask else None
                     rgb, mask = scene.prepare(rgb, mask, settings.background_treatment, settings.softness)
                     alone = mask if settings.background_treatment == scene.REMOVE else None
-                    if style == styles.CHARCOAL:
-                        picture = charcoal.process(rgb, settings, checkpoint, side=1100, mask=alone).rgb
+                    if style in DRAWN:
+                        picture = DRAWN[style][0].process(rgb, settings, checkpoint, side=1100, mask=alone).rgb
                     else:
                         picture, _ = oil.process(rgb, settings, checkpoint, side=900)
                         if alone is not None:

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.9.0, 25 December 2026: simple pencil sketches
+
+Just run `git pull`. Setup doesn't need to run again.
+
+- **New style, Simple Pencil Sketch:** clean, smooth lines along the edges that matter, without the clutter of every detail. Seven looks from minimal to loose, 13 sliders, five pencil colors, and a live preview.
+- **Faces are drawn from close up**, so eyes and mouths stay clear even in a group photo.
+- **Shading is optional** and off at first.
+- Works with everything else: only the subject, the AI version, variations, and settings saved in the picture.
+
 ## 0.8.0, 25 December 2026: variations
 
 Just run `git pull`. Setup doesn't need to run again.

@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 import cv2
 import numpy as np
 
-from ..pipelines import charcoal, oil
+from ..pipelines import charcoal, oil, pencil
 from . import find
 
 ROOM = 1.75                     # the square around a face is this much larger than the face
@@ -50,7 +50,10 @@ def change_amount(strength: int) -> float:
 
 
 def with_tones(drawn: np.ndarray, photo: np.ndarray, settings, share: float = 0.35) -> np.ndarray:
-    """Our own drawing or painting with some of the photo's tones, so the AI can see what the strokes stand for."""
+    """Our own drawing or painting with some of the photo's tones, so the AI can see what the strokes stand for. A simple line
+    drawing goes to the AI as it is: with tones, it would come back shaded."""
+    if isinstance(settings, pencil.PencilParams):
+        return drawn
     tones = cv2.resize(photo, drawn.shape[1::-1], interpolation=cv2.INTER_AREA if photo.shape[0] > drawn.shape[0] else cv2.INTER_CUBIC)
     if isinstance(settings, charcoal.CharcoalParams):
         tones = charcoal.recolored(tones, settings, stretch=True)
@@ -67,6 +70,10 @@ def close_up(spot: Spot, settings, checkpoint=lambda: None) -> np.ndarray:
                        paper_grain=min(settings.paper_grain, 35), grain_size=max(settings.grain_size, 60), highlights=min(settings.highlights, 30),
                        edge_fade=0, dust=0)
         drawn = charcoal.process(spot.photo, fine, checkpoint, side=SIDE).rgb
+    elif isinstance(settings, pencil.PencilParams):
+        # Lines as thick as they'll look in the picture, seen this much larger.
+        fine = replace(settings, face_detail=max(settings.face_detail, 60), line_width=min(100, settings.line_width + 25))
+        drawn = pencil.process(spot.photo, fine, checkpoint, side=SIDE).rgb
     else:
         fine = replace(settings, technique="strokes", detail=max(settings.detail, 90), stroke_size=min(settings.stroke_size, 25),
                        looseness=min(settings.looseness, 15))
@@ -76,8 +83,8 @@ def close_up(spot: Spot, settings, checkpoint=lambda: None) -> np.ndarray:
 
 def finished(drawn: np.ndarray, settings, checkpoint=lambda: None) -> np.ndarray:
     """The AI's answer, ready to be set in. The AI smooths paint away at this size, so a painted face gets its strokes back."""
-    if isinstance(settings, charcoal.CharcoalParams):
-        return drawn                     # its grain depends on the picture around it, see set_in
+    if not isinstance(settings, oil.OilParams):
+        return drawn                     # charcoal's grain depends on the picture around it, see set_in
     plain = replace(settings, technique="strokes", palette="natural", stroke_size=45, detail=75, looseness=10, colored_light=20, color_variation=45,
                     canvas_texture=0, brightness=0, vibrance=0, contrast=0)       # the colors were settled before the AI
     painted, _ = oil.process(drawn, plain, checkpoint, side=max(drawn.shape[:2]))
@@ -100,6 +107,12 @@ def set_in(picture: np.ndarray, drawn: np.ndarray, spot: Spot, strength: int, se
     size = max(cv2.boundingRect(inside)[2:])
     if face.sum() < 50:
         return picture.copy()
+    if isinstance(settings, pencil.PencilParams):         # lines on bare paper: there are no tones to match
+        soft = cv2.GaussianBlur(inside, (0, 0), max(1.0, size * 0.03)).astype(np.float32)[..., None] / 255 * min(1.0, strength / 50)
+        out = picture.copy()
+        old = picture[y:y + h, x:x + w].astype(np.float32)
+        out[y:y + h, x:x + w] = np.round(old + (small - old) * soft).astype(np.uint8)
+        return out
     sketch = isinstance(settings, charcoal.CharcoalParams)
     new[..., 0] = _tones_like(new[..., 0], there[..., 0], face, 0.8 if sketch else 0.6)
     new[..., 0] += (new[..., 0] - cv2.GaussianBlur(new[..., 0], (0, 0), 1.6 * unit)) * (0.35 if sketch else 0.2)

@@ -9,7 +9,7 @@ from .. import styles
 from ..core import imaging
 from ..core.projects import ARCHIVED, CURRENT, SUPERSEDED
 from ..pipelines import stencil_presets
-from .controls import CHARCOAL_LOOKS, LOOKS, MODES, SUBJECTS
+from .controls import CHARCOAL_LOOKS, LOOKS, MODES, PENCIL_LOOKS, SUBJECTS
 
 STATES = {CURRENT: "Current", ARCHIVED: "Archived", SUPERSEDED: "Superseded"}
 COLUMNS = ("Result", "Version", "Made", "Method", "Settings", "Status", "Notes")
@@ -52,7 +52,7 @@ def summary(run) -> str:
         parts.append(f"variation {data['variation']['number']}: {data['variation']['label']}")
     preset = data.get("preset")
     if preset and preset != "custom":
-        looks = CHARCOAL_LOOKS if data["style"] == styles.CHARCOAL else LOOKS
+        looks = {styles.CHARCOAL: CHARCOAL_LOOKS, styles.PENCIL: PENCIL_LOOKS}.get(data["style"], LOOKS)
         parts.append(stencil_presets.PRESETS[preset][0] if preset in stencil_presets.PRESETS else looks.get(preset, preset))
     if data["style"] == styles.STENCIL:
         parts.append(p["detail"].replace("_", " "))
@@ -65,6 +65,8 @@ def summary(run) -> str:
             parts.append("cut-safe")
     elif data["style"] == styles.CHARCOAL:
         parts.append(f"{p['paper']} paper" + ("" if p["paper"] == "black" else f", {p['stick']} charcoal"))
+    elif data["style"] == styles.PENCIL:
+        parts.append(f"{p['pencil']} pencil, detail {p['detail']}")
     elif p.get("technique") == "strokes":
         parts.append(f"brush {p['stroke_size']}, detail {p['detail']}")
     else:

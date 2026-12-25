@@ -45,6 +45,14 @@ Where the MVP specification (2026-12-21) left room, or where this build differs 
 - An AI drawing is put into the chosen paper and charcoal colors afterwards, because SDXL adds tints of its own.
 - It shares the background and subject settings with paintings. A slider that would do nothing is hidden, and a test checks both directions.
 
+## Simple pencil sketches
+
+- Edge filters draw every change in brightness, including shadows and texture. A small network from the Informative Drawings project (MIT license, 9 MB, part of this repository) marks where a person would draw a line. It runs in OpenCV on the processor, so there is no new dependency or download.
+- Its marks are fuzzy and uneven, so they are only a guide. They are traced to paths, joined where they go on in the same direction, sorted by strength, length and flow, and drawn again as smooth strokes. That is what keeps the result simple.
+- Faces are found and looked at from close up, because in a whole picture an eye is a few pixels wide. The 468 face points tell features from skin, so eyes and lips stay while stubble and wrinkles go. Eyes and lips keep the network's own marks: drawn again as strokes, they lost the likeness.
+- What the network found is remembered for the last photos, so line and shading sliders respond quickly.
+- For AI drawings, the lines go to the AI without the photo's tones. With them, the drawing came back shaded.
+
 ## Faces and identity
 
 - `app/faces` is separate from the styles. It turns a photo into another photo, which every style then uses as its source. If that file is missing or damaged, the job stops. It never falls back to the original.

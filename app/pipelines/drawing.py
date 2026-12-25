@@ -230,7 +230,7 @@ def trace_lines(lines: np.ndarray, min_length: float) -> list[np.ndarray]:
     return paths
 
 
-def _smooth_path(points: np.ndarray, sigma: float, closed: bool = False) -> np.ndarray:
+def smooth_path(points: np.ndarray, sigma: float, closed: bool = False) -> np.ndarray:
     if sigma < 0.3 or len(points) < 5:
         return points
     reach = min(int(sigma * 3), len(points) - 1)
@@ -258,7 +258,7 @@ def draw_strokes(shape, paths, width_px: float, p, unit: float, strength=None, c
     for path in paths:
         weight = np.ones(len(path)) if strength is None else strength[
             path[:, 1].astype(int).clip(0, shape[0] - 1), path[:, 0].astype(int).clip(0, shape[1] - 1)]
-        points = _smooth_path(path, p.line_smooth * 0.22 * unit, closed)
+        points = smooth_path(path, p.line_smooth * 0.22 * unit, closed)
         tolerance = p.line_simplify * 0.09 * unit
         if tolerance > 0.2:
             index = _corners(points, tolerance)

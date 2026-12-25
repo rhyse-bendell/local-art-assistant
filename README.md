@@ -1,6 +1,6 @@
 # Faerie Art Lab
 
-A private Windows 11 desktop app that turns photos into Cricut-ready stencils, impressionist-style paintings and charcoal sketches. Everything runs on your own computer: no accounts, no uploads, no online services.
+A private Windows 11 desktop app that turns photos into Cricut-ready stencils, impressionist-style paintings, and charcoal and pencil sketches. Everything runs on your own computer: no accounts, no uploads, no online services.
 
 ![Art Studio with a photo, its stencil and the list of results](docs/images/main_window.png)
 
@@ -9,6 +9,7 @@ A private Windows 11 desktop app that turns photos into Cricut-ready stencils, i
 | **Cricut Stencil / Line Art** | Finds the subject, then draws a silhouette, a detailed stencil or line art, as a PNG and a true vector SVG | A local AI redraws the photo, then the same cut-safe steps run on it |
 | **Impressionist Oil Painting** | Brushstroke painter with ready-made looks and 12 sliders | A local AI repaints the brushstroke version |
 | **Charcoal Sketch** | Strokes, smudging and paper grain with eight looks and 19 sliders | A local AI redraws the charcoal drawing |
+| **Simple Pencil Sketch** | Clean, smooth lines along the edges that matter, with seven looks and 13 sliders | A local AI redraws the pencil lines |
 
 **Pick what matters:** with an NVIDIA card, a local AI lists what is in a photo and cuts out the people and objects you tick, for line art, stencils, or paintings and sketches with the background kept, softened or removed.
 
